@@ -11,9 +11,9 @@
 #   5. stock      — Node.js service on port 3003
 #   6. gateway    — BFF aggregation service on port 3004
 #
-# Task sizing: 512 CPU (0.5 vCPU) / 1024 MB (1 GB)
-#   Within Fargate free tier: 750 vCPU-hours/month
-#   0.5 vCPU × 24h × 30d = 360 hours → well within free tier
+# Task sizing: 1024 CPU (1 vCPU) / 2048 MB (2 GB)
+#   Six containers share the task network namespace; per-container
+#   memoryReservation values prevent one service from taking the whole task.
 #
 # ECS Service: desired_count = 1, auto-scaling disabled, deployment_circuit_breaker enabled.
 # If the new task fails health checks within the grace period, ECS automatically
@@ -173,8 +173,8 @@ resource "aws_ecs_task_definition" "app" {
     redis_secret_arn = var.redis_secret_arn
     sqs_queue_url    = var.sqs_queue_url
     # All six containers share the task network namespace (awsvpc + sidecars),
-    # and the tasks are not registered in Cloud Map. Loopback is therefore the
-    # only URL that resolves at runtime; do not advertise *.erp.local here.
+    # so loopback is the only URL that resolves at runtime. Split services and
+    # add service discovery before advertising a *.local name here.
     productos_url  = "http://127.0.0.1:3001"
     ordenes_url    = "http://127.0.0.1:3002"
     cache_ttl      = "30"
