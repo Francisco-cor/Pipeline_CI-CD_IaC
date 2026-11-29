@@ -3,7 +3,7 @@
 # Fase 2: agrega atajos para compose, lint, test, format
 # Uso: make help
 
-.PHONY: help doctor setup hooks dev dev-detached prod down logs ps test test-unit test-e2e-ui lint lint-fix format format-check docs-links commitlint nuke clean verify verify-full tf-fmt tf-validate tf-lint tf-checkov tf-plan-dev tf-plan-prod sec-scan
+.PHONY: help doctor setup hooks dev dev-detached prod down logs ps test test-unit test-e2e-ui tracing lint lint-fix format format-check docs-links commitlint nuke clean verify verify-full tf-fmt tf-validate tf-lint tf-checkov tf-plan-dev tf-plan-prod sec-scan
 
 # Por defecto muestra ayuda
 help:
@@ -19,6 +19,7 @@ help:
 	@echo "  make test           - npm test en workspaces (requiere postgres — usa compose)"
 	@echo "  make test-unit      - tests sin DB (shared, salvo idempotency, + gateway)"
 	@echo "  make test-e2e-ui    - Playwright + axe contra el dashboard (compose --profile frontend)"
+	@echo "  make tracing        - stack + Jaeger (perfil tracing), UI en :16686"
 	@echo "  make lint           - eslint --cache en todos los workspaces (Fase 6.5)"
 	@echo "  make lint-fix       - eslint --fix"
 	@echo "  make format         - prettier --write"
@@ -109,6 +110,10 @@ test-e2e-ui:
 	# Requires the dashboard image and browsers: npx playwright install chromium
 	docker compose -f docker-compose.yml --profile frontend up -d --build --wait
 	npx playwright test
+
+tracing:
+	OTEL_ENABLED=true TRACE_SAMPLE_RATIO=1 docker compose -f docker-compose.yml --profile tracing up -d --build --wait
+	@echo "Jaeger UI: http://localhost:16686 (send traffic to :80, then pick a service)"
 
 docs-links:
 	bash scripts/check-docs-links.sh

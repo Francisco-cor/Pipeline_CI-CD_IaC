@@ -273,15 +273,21 @@ TRACE_SAMPLE_RATIO=0.1  # 10% en prod para coste
 - `OTEL_ENABLED=false` (default dev) → tracing deshabilitado, sin overhead, no rompe si deps faltan (try/catch).
 - En prod con `OTEL_ENABLED=true` y collector, traces aparecen en **X-Ray** (si ADOT) o **Jaeger** (`http://localhost:16686`).
 
-**Local con Jaeger:**
+**Local con Jaeger (perfil compose):**
 
 ```bash
-docker run -d --name jaeger -p 4318:4318 -p 16686:16686 jaegertracing/all-in-one:latest
-OTEL_ENABLED=true OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318/v1/traces npm run dev
-# Genera tráfico
-curl http://localhost:80/api/v1/productos
-# Ver traces: http://localhost:16686
+# Arranca el stack completo con el SDK habilitado y Jaeger all-in-one.
+OTEL_ENABLED=true TRACE_SAMPLE_RATIO=1 docker compose --profile tracing up -d --build
+curl -s http://localhost:80/api/v1/productos >/dev/null
+# UI: http://localhost:16686 (servicios svc-productos/svc-ordenes/svc-stock/svc-gateway)
 ```
+
+`make tracing` hace lo mismo sin rebuild. El endpoint del SDK es
+`http://jaeger:4318/v1/traces` dentro de la red de compose; desde el host,
+`OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318/v1/traces`. Jaeger está
+pinneado (`jaegertracing/all-in-one:1.62.0`) y solo publica la UI (`16686`) y
+OTLP/HTTP (`4318`); desactiva el perfil (`--profile tracing`) para no pagar el
+contenedor en local.
 
 **Coleta ECS (prod):** añade sidecar `aws-otel-collector` en `taskdef.json.tftpl` (Fase 10) con `executionRole` permiso `xray:PutTraceSegments`.
 
