@@ -32,12 +32,24 @@ function setPaginationHeaders(res, req, page, limit, total) {
   res.set('X-Limit', String(limit));
   res.set('X-Total-Pages', String(totalPages));
 
-  const baseUrl = `${req.protocol}://${req.get('host')}${req.baseUrl}${req.path}`;
-  // req.baseUrl es mount point (e.g. /productos), req.path es '/' — usamos originalUrl sin query
-  const urlBase = baseUrl.replace(/\/$/, '');
-  const links = [];
-  const makeUrl = p => `${urlBase}?page=${p}&limit=${limit}`;
-  links.push(`<${makeUrl(page)}>; rel="self"`);
+  // Relative links are valid RFC5988 targets and survive a reverse proxy that
+  // rewrites Host/X-Forwarded-Host. req.baseUrl is the router mount
+  // (/productos or /api/v1/productos) and req.path is "/" for the list route.
+  const path = `${req.baseUrl || ''}${req.path || ''}`.replace(/\/+$/, '') || '/';
+  const params = new URLSearchParams();
+  for (const [name, value] of Object.entries(req.query || {})) {
+    if (name === 'page' || value === undefined || value === null) continue;
+    if (Array.isArray(value)) value.forEach(item => params.append(name, String(item)));
+    else params.append(name, String(value));
+  }
+  params.set('limit', String(limit));
+  const makeUrl = p => {
+    const query = new URLSearchParams(params);
+    query.set('page', String(p));
+    return `${path}?${query.toString()}`;
+  };
+
+  const links = [`<${makeUrl(page)}>; rel="self"`];
   if (page > 1) links.push(`<${makeUrl(1)}>; rel="first"`);
   if (page > 1) links.push(`<${makeUrl(page - 1)}>; rel="prev"`);
   if (page < totalPages) links.push(`<${makeUrl(page + 1)}>; rel="next"`);
