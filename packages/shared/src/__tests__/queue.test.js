@@ -1,6 +1,6 @@
 'use strict';
 
-const { processMessageIdempotently } = require('../queue');
+const { markOutboxFailed, maxOutboxAttempts, processMessageIdempotently } = require('../queue');
 
 function fakePool(queryResults) {
   const client = {
@@ -62,5 +62,38 @@ describe('SQS inbox idempotency', () => {
     ).rejects.toThrow('stock unavailable');
 
     expect(fake.client.query).toHaveBeenCalledWith('ROLLBACK');
+  });
+});
+
+describe('outbox terminal failures', () => {
+  it('marks an event dead once the attempt budget is exhausted', async () => {
+    const pool = { query: jest.fn(async () => ({ rows: [] })) };
+    const outcome = await markOutboxFailed(
+      pool,
+      { event_id: '33333333-3333-4333-8333-333333333333', attempts: 10 },
+      new Error('SQS rejected the payload')
+    );
+
+    expect(outcome.dead).toBe(true);
+    expect(outcome.maxAttempts).toBe(10);
+    const params = pool.query.mock.calls[0][1];
+    expect(params[3]).toBe(true);
+    expect(params[2]).toContain('SQS rejected');
+  });
+
+  it('keeps retrying before the budget is exhausted', async () => {
+    const pool = { query: jest.fn(async () => ({ rows: [] })) };
+    const outcome = await markOutboxFailed(
+      pool,
+      { event_id: '44444444-4444-4444-8444-444444444444', attempts: 2 },
+      new Error('temporary')
+    );
+    expect(outcome.dead).toBe(false);
+    expect(pool.query.mock.calls[0][1][3]).toBe(false);
+  });
+
+  it('reads OUTBOX_MAX_ATTEMPTS with a safe default', () => {
+    expect(maxOutboxAttempts({ OUTBOX_MAX_ATTEMPTS: '3' })).toBe(3);
+    expect(maxOutboxAttempts({ OUTBOX_MAX_ATTEMPTS: 'nope' })).toBe(10);
   });
 });

@@ -107,6 +107,7 @@ async function claimOutboxBatch(pool, limit, lockTimeoutSeconds) {
        SELECT event_id
        FROM outbox_events
        WHERE published_at IS NULL
+         AND dead_at IS NULL
          AND available_at <= NOW()
          AND (locked_at IS NULL OR locked_at < NOW() - ($2 * INTERVAL '1 second'))
        ORDER BY created_at
@@ -132,16 +133,37 @@ async function markOutboxPublished(pool, eventId) {
   );
 }
 
+function maxOutboxAttempts(env = process.env) {
+  const value = Number(env.OUTBOX_MAX_ATTEMPTS);
+  return Number.isFinite(value) && value > 0 ? value : 10;
+}
+
 async function markOutboxFailed(pool, event, error) {
   const retrySeconds = Math.min(3600, 5 * 2 ** Math.min(Math.max(event.attempts - 1, 0), 8));
+  const maxAttempts = maxOutboxAttempts();
+  const dead = Number(event.attempts) >= maxAttempts;
   await pool.query(
     `UPDATE outbox_events
      SET locked_at = NULL,
          available_at = NOW() + ($2 * INTERVAL '1 second'),
-         last_error = $3
+         last_error = $3,
+         dead_at = CASE WHEN $4 THEN NOW() ELSE dead_at END
      WHERE event_id = $1`,
-    [event.event_id, retrySeconds, String(error.message || error).slice(0, 2000)]
+    [event.event_id, retrySeconds, String(error.message || error).slice(0, 2000), dead]
   );
+  return { dead, attempts: Number(event.attempts) || 0, maxAttempts };
+}
+
+async function getOutboxStats(pool) {
+  const { rows } = await pool.query(
+    `SELECT
+       COUNT(*) FILTER (WHERE published_at IS NOT NULL)::int AS published,
+       COUNT(*) FILTER (WHERE published_at IS NULL AND dead_at IS NULL)::int AS pending,
+       COUNT(*) FILTER (WHERE dead_at IS NOT NULL)::int AS dead,
+       COALESCE(MAX(attempts), 0)::int AS max_attempts
+     FROM outbox_events`
+  );
+  return rows[0];
 }
 
 async function relayOutboxBatch(pool, opts = {}) {
@@ -158,11 +180,12 @@ async function relayOutboxBatch(pool, opts = {}) {
         attempts: event.attempts,
       });
     } catch (err) {
-      await markOutboxFailed(pool, event, err);
-      logger.error('outbox_publish_failed', {
+      const outcome = await markOutboxFailed(pool, event, err);
+      logger.error(outcome.dead ? 'outbox_publish_dead' : 'outbox_publish_failed', {
         eventId: event.event_id,
         event: event.event_type,
         attempts: event.attempts,
+        maxAttempts: outcome.maxAttempts,
         error: err.message,
       });
     }
@@ -181,6 +204,7 @@ function startOutboxRelay(pool, opts = {}) {
   const logger = require('./logger');
   const pollInterval = opts.pollIntervalMs ?? Number(process.env.OUTBOX_POLL_MS || 5000);
   let stopped = false;
+  let current = null;
 
   async function poll() {
     if (stopped) return;
@@ -188,16 +212,26 @@ function startOutboxRelay(pool, opts = {}) {
       await relayOutboxBatch(pool, opts);
     } catch (err) {
       logger.warn('outbox_poll_error', { error: err.message });
-    } finally {
-      if (!stopped) setTimeout(poll, pollInterval).unref?.();
     }
   }
 
-  poll();
+  function schedule() {
+    if (stopped) return;
+    current = poll().finally(() => {
+      current = null;
+      if (stopped) return;
+      const timer = setTimeout(schedule, pollInterval);
+      if (typeof timer.unref === 'function') timer.unref();
+    });
+  }
+
+  schedule();
   logger.info('outbox_relay_started', { queueUrl: getQueueUrl() });
   return {
+    // Await the in-flight batch before the pool is closed by the lifecycle.
     stop() {
       stopped = true;
+      return current || Promise.resolve();
     },
   };
 }
@@ -254,6 +288,7 @@ function startConsumer(handler, opts = {}) {
   const logger = require('./logger');
   const pollInterval = opts.pollIntervalMs ?? 5000;
   let stopped = false;
+  let current = null;
 
   async function poll() {
     if (stopped) return;
@@ -292,22 +327,36 @@ function startConsumer(handler, opts = {}) {
       }
     } catch (err) {
       logger.warn('queue_consume_poll_error', { error: err.message });
-    } finally {
-      if (!stopped) setTimeout(poll, pollInterval).unref?.();
     }
   }
 
-  poll();
+  function schedule() {
+    if (stopped) return;
+    current = poll().finally(() => {
+      current = null;
+      if (stopped) return;
+      const timer = setTimeout(schedule, pollInterval);
+      if (typeof timer.unref === 'function') timer.unref();
+    });
+  }
+
+  schedule();
   logger.info('queue_consumer_started', { queueUrl });
   return {
+    // Await the in-flight handler before releasing the database pool.
     stop() {
       stopped = true;
+      return current || Promise.resolve();
     },
   };
 }
 
 module.exports = {
   publish,
+  claimOutboxBatch,
+  markOutboxFailed,
+  getOutboxStats,
+  maxOutboxAttempts,
   publishOrdenCreada,
   publishStockActualizado,
   startConsumer,
