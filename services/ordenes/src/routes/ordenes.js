@@ -105,12 +105,13 @@ async function verifyProductoExists(productoId, requestId, authorization) {
       err.code === 'CIRCUIT_OPEN' ||
       err.name === 'AbortError' ||
       err.name === 'TypeError' ||
-      err.message.includes('productos HTTP')
+      String(err.message || '').includes('productos HTTP')
     ) {
       const logger = require('../logger');
       logger.warn('productos_http_fallback_to_db', {
         producto_id: productoId,
-        error: err.message,
+        error: String(err.message || err),
+        errorName: err.name,
         state: breaker.getState(),
       });
       const { rowCount } = await pool.query('SELECT 1 FROM productos WHERE id = $1', [productoId]);
