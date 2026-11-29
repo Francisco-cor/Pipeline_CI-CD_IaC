@@ -14,6 +14,11 @@ function getTtl() {
   return Number.isFinite(v) && v > 0 ? v : 30;
 }
 
+function getMaxEntries() {
+  const v = Number(process.env.CACHE_MAX_ENTRIES);
+  return Number.isFinite(v) && v > 0 ? v : 500;
+}
+
 function getRedisUrl() {
   return process.env.REDIS_URL || process.env.CACHE_REDIS_URL || null;
 }
@@ -74,7 +79,34 @@ async function get(key) {
     memoryStore.delete(key);
     return null;
   }
+  // Re-insert so the Map maintains least-recently-used order.
+  memoryStore.delete(key);
+  memoryStore.set(key, entry);
   return entry.value;
+}
+
+function setMemory(key, value, ttl) {
+  memoryStore.delete(key);
+  memoryStore.set(key, {
+    value,
+    expiresAt: Date.now() + ttl * 1000,
+  });
+  // Evict the least-recently-used entries when the configured cap is reached.
+  while (memoryStore.size > getMaxEntries()) {
+    const firstKey = memoryStore.keys().next().value;
+    memoryStore.delete(firstKey);
+  }
+}
+
+function deleteMemory(patternOrKey) {
+  if (patternOrKey.endsWith('*')) {
+    const prefix = patternOrKey.slice(0, -1);
+    for (const key of Array.from(memoryStore.keys())) {
+      if (key.startsWith(prefix)) memoryStore.delete(key);
+    }
+    return;
+  }
+  memoryStore.delete(patternOrKey);
 }
 
 async function set(key, value, ttlSeconds) {
@@ -82,20 +114,13 @@ async function set(key, value, ttlSeconds) {
   if (redisReady && redisClient) {
     try {
       await redisClient.set(key, JSON.stringify(value), 'EX', ttl);
-      return;
     } catch (_e) {
-      // fallback
+      // fall through to the memory mirror
     }
   }
-  memoryStore.set(key, {
-    value,
-    expiresAt: Date.now() + ttl * 1000,
-  });
-  // Evita crecimiento infinito en memory (max 500 keys)
-  if (memoryStore.size > 500) {
-    const firstKey = memoryStore.keys().next().value;
-    memoryStore.delete(firstKey);
-  }
+  // Always mirror: during a Redis outage the process keeps serving its most
+  // recent writes instead of stampeding the database on every read.
+  setMemory(key, value, ttl);
 }
 
 async function del(patternOrKey) {
@@ -117,27 +142,31 @@ async function del(patternOrKey) {
       } else {
         await redisClient.del(patternOrKey);
       }
-      return;
     } catch (_e) {
-      // fallback
+      // The memory mirror is still invalidated below.
     }
   }
-  if (patternOrKey.endsWith('*')) {
-    const prefix = patternOrKey.slice(0, -1);
-    for (const k of Array.from(memoryStore.keys())) {
-      if (k.startsWith(prefix)) memoryStore.delete(k);
-    }
-  } else {
-    memoryStore.delete(patternOrKey);
-  }
+  deleteMemory(patternOrKey);
 }
+
+const inflight = new Map();
 
 async function wrap(key, fn, ttlSeconds) {
   const cached = await get(key);
   if (cached !== null) return { value: cached, hit: true };
-  const value = await fn();
-  await set(key, value, ttlSeconds);
-  return { value, hit: false };
+  if (inflight.has(key)) return { value: await inflight.get(key), hit: false, coalesced: true };
+
+  const promise = (async () => {
+    try {
+      const value = await fn();
+      await set(key, value, ttlSeconds);
+      return value;
+    } finally {
+      inflight.delete(key);
+    }
+  })();
+  inflight.set(key, promise);
+  return { value: await promise, hit: false };
 }
 
 function getStats() {
@@ -145,12 +174,14 @@ function getStats() {
     redisUrl: getRedisUrl() ? 'configured' : 'none',
     redisReady,
     memorySize: memoryStore.size,
+    maxEntries: getMaxEntries(),
     ttl: getTtl(),
   };
 }
 
 function _resetForTests() {
   memoryStore = new Map();
+  inflight.clear();
   if (redisClient) {
     try {
       redisClient.disconnect();
