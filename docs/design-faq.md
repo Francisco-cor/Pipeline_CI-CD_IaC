@@ -1,10 +1,13 @@
-# Interview — ERP Pipeline (Fase 11.7)
+# Design FAQ
 
-> **Material de portfolio.** 17 preguntas que un reviewer senior haría en 30m.
-> Cada respuesta enlaza a código / ADR / runbook y métrica. No es documentación
-> operativa: para deploy/rollback usá `docs/runbooks/`.
->
-> Usar en portfolio: leer este documento antes de la demo `docs/demo.md:1`.
+Answers to the questions a reviewer is most likely to ask while reading this
+reference stack: why the architecture looks the way it does, which trade-offs
+were accepted, and where the implementation lives.
+
+Each answer links to code, an ADR or a runbook. This is not operational
+documentation; use [`docs/runbooks/`](runbooks/) for deploy, rollback, restore
+and incident procedures. Some answers retain milestone labels from the original
+development notes; they are historical context, not a public roadmap.
 
 ---
 
@@ -37,7 +40,7 @@ Coste prod full `~$64/mes` vs dev `$0` — demostrable en `terraform plan`.
 
 **HTTP + circuit breaker + fallback DB (Fase 10.1).**
 
-- Antes `ordenes.js:29` `SELECT FROM productos` rompía bounded contexts (gap P1-9). Ahora `services/ordenes/src/routes/ordenes.js:23` `PRODUCTOS_URL` (`http://productos.erp.local:3001` con Cloud Map `erp.local` `compute/main.tf:125` o `http://productos:3001` compose) + `packages/shared/src/circuitBreaker.js:1` `CLOSED→OPEN→HALF_OPEN` `failureThreshold 5 timeout 10s` + `fetchProductoHttp` `AbortController 2s` + `X-Request-Id` propagate.
+- Antes `ordenes.js:29` `SELECT FROM productos` rompía bounded contexts (gap P1-9). Ahora `services/ordenes/src/routes/ordenes.js:23` `PRODUCTOS_URL` (loopback `http://127.0.0.1:3001` inside the single ECS task or `http://productos:3001` in compose) + `packages/shared/src/circuitBreaker.js:1` `CLOSED→OPEN→HALF_OPEN` `failureThreshold 5 timeout 10s` + `fetchProductoHttp` `AbortController 2s` + `X-Request-Id` propagate.
 - `verifyProductoExists()` intenta `breaker.fire()`; si `CIRCUIT_OPEN` o `AbortError` → `logger.warn productos_http_fallback_to_db` + `SELECT 1` fallback (resiliencia). Tests sin `PRODUCTOS_URL` siguen DB directo (compat `e2e.sh:70` `404` FK).
 - `GET /productos/:id` nuevo `productos.js:72` con `cache` `X-Cache` para que ordenes obtenga `{data}`.
 
@@ -132,7 +135,7 @@ Compat: `grep "if (!nombre"` =0, `openapi lint` 0, `frontend/app.js` usa `v1`.
 - `docker-compose.yml:42` `redis` + `services/*/Dockerfile:11` `COPY packages/shared/src` layer cache ~60% `buildx gha` (`pipeline.yml:467`).
 - `docker-compose.override.yml:12` monta `packages/shared/src:ro` + `services/*/src:ro` `nodemon` hot-reload sin rebuild `make dev`.
 
-Trade-off: coupling monorepo vs multi-repo — `npm run test --workspaces` + artefactos de cobertura; el umbral 80% queda como objetivo de ratchet tras cubrir rutas faltantes; `turborepo` rechazado para portfolio 3 servicios.
+Trade-off: coupling monorepo vs multi-repo — `npm run test --workspaces` + artefactos de cobertura; el umbral 80% queda como objetivo de ratchet tras cubrir rutas faltantes; `turborepo` rechazado para reference 3 servicios.
 
 ---
 
@@ -216,4 +219,4 @@ Métrica Fase 11: `make verify` verde + `README` 2m convence senior.
 - **Multi-AZ** `multi_az prod?true:false` ya (`database/main.tf:104`) pero `desired_count 1` → `enable_autoscaling min 2` HA.
 - **Secret rotation lambda** `docs/security/rotation.md:40` manual `ssm put-parameter` + `taint random_password`; prod lambda rotation.
 
-Documentado en `docs/security/threat-model.md` (riesgos residuales), `docs/security/rotation.md:1` (gaps operativos) y `docs/interview.md` para entrevista honesta.
+Documentado en `docs/security/threat-model.md` (riesgos residuales), `docs/security/rotation.md:1` (gaps operativos) y `docs/design-faq.md` para entrevista honesta.
