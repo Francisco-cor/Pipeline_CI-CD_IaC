@@ -600,7 +600,14 @@ components:
           properties:
             code: { type: string, example: VALIDATION_ERROR }
             message: { type: string }
-            details: { type: array, items: { type: object } }
+            details:
+              description: >-
+                Validation issues as an array, or machine-readable context for
+                database/upstream errors as an object.
+              oneOf:
+                - type: array
+                  items: { type: object }
+                - type: object
             requestId: { type: string, format: uuid }
 
   responses:

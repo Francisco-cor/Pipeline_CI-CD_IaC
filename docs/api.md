@@ -54,7 +54,9 @@ Zod schemas live in `packages/shared/src/validate.js`.
 - `POST /stock`: `producto_id`, `cantidad`, `tipo` in `entrada|salida`.
 
 A validation failure returns `400 VALIDATION_ERROR` with
-`details: [{ path, message, code }]`.
+`details: [{ path, message, code }]`. Other operational errors may attach an
+object instead (for example `503` uses `details: { upstream, requestId }` and
+database conflicts use `details: { pgCode }`).
 
 ## Errors
 
