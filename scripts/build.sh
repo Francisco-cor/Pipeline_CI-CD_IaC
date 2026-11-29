@@ -76,7 +76,6 @@ for service in "${SERVICES[@]}"; do
   echo "  Building ${service} from ${context} (dockerfile ${dockerfile})..."
   docker build \
     --tag "${image_base}:${IMAGE_TAG}" \
-    --tag "${image_base}:latest" \
     --build-arg BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
     --build-arg GIT_SHA="${GIT_SHA}" \
     --file "${dockerfile}" \
@@ -84,7 +83,6 @@ for service in "${SERVICES[@]}"; do
 
   echo "  Pushing ${service}:${IMAGE_TAG}..."
   docker push "${image_base}:${IMAGE_TAG}"
-  docker push "${image_base}:latest"
 done
 
 echo ""

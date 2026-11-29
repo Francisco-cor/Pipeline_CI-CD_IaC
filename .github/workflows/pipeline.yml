@@ -751,7 +751,6 @@ jobs:
           push: true
           tags: |
             ${{ steps.ecr.outputs.base }}/${{ env.PROJECT_NAME }}-productos:${{ steps.tag.outputs.value }}
-            ${{ steps.ecr.outputs.base }}/${{ env.PROJECT_NAME }}-productos:latest
           cache-from: type=gha
           cache-to: type=gha,mode=max
           # buildx attaches an SPDX SBOM and a SLSA provenance manifest to the
@@ -775,7 +774,6 @@ jobs:
           push: true
           tags: |
             ${{ steps.ecr.outputs.base }}/${{ env.PROJECT_NAME }}-ordenes:${{ steps.tag.outputs.value }}
-            ${{ steps.ecr.outputs.base }}/${{ env.PROJECT_NAME }}-ordenes:latest
           cache-from: type=gha
           cache-to: type=gha,mode=max
           sbom: true
@@ -797,7 +795,6 @@ jobs:
           push: true
           tags: |
             ${{ steps.ecr.outputs.base }}/${{ env.PROJECT_NAME }}-stock:${{ steps.tag.outputs.value }}
-            ${{ steps.ecr.outputs.base }}/${{ env.PROJECT_NAME }}-stock:latest
           cache-from: type=gha
           cache-to: type=gha,mode=max
           sbom: true
@@ -819,7 +816,6 @@ jobs:
           push: true
           tags: |
             ${{ steps.ecr.outputs.base }}/${{ env.PROJECT_NAME }}-gateway:${{ steps.tag.outputs.value }}
-            ${{ steps.ecr.outputs.base }}/${{ env.PROJECT_NAME }}-gateway:latest
           cache-from: type=gha
           cache-to: type=gha,mode=max
           sbom: true
@@ -841,7 +837,6 @@ jobs:
           push: true
           tags: |
             ${{ steps.ecr.outputs.base }}/${{ env.PROJECT_NAME }}-nginx:${{ steps.tag.outputs.value }}
-            ${{ steps.ecr.outputs.base }}/${{ env.PROJECT_NAME }}-nginx:latest
           cache-from: type=gha
           cache-to: type=gha,mode=max
           sbom: true
@@ -864,7 +859,6 @@ jobs:
           push: true
           tags: |
             ${{ steps.ecr.outputs.base }}/${{ env.PROJECT_NAME }}-migrations:${{ steps.tag.outputs.value }}
-            ${{ steps.ecr.outputs.base }}/${{ env.PROJECT_NAME }}-migrations:latest
           cache-from: type=gha
           cache-to: type=gha,mode=max
           sbom: true
