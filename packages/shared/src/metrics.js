@@ -38,17 +38,25 @@ const activeRequests = new client.Gauge({
 });
 
 // Middleware que mide duración y loggea EMF para CloudWatch
+function normalizedRoute(req) {
+  // At finish time Express has matched the route, so req.route.path is the
+  // low-cardinality template (/:id) instead of the raw URL. Unmatched routes
+  // are normalised by replacing numeric and UUID segments.
+  if (req.route && req.route.path) return `${req.baseUrl || ''}${req.route.path}`;
+  return String(req.path || '/')
+    .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/gi, ':id')
+    .replace(/\/\d+(?=\/|$)/g, '/:id');
+}
+
 function metricsMiddleware(req, res, next) {
   const start = Date.now();
   activeRequests.inc();
+  let completed = false;
 
-  // Normaliza ruta para labels (evita cardinalidad alta en /:id)
-  const route =
-    (req.route && req.route.path) ||
-    req.path.split('?')[0].replace(/\/\d+(\/|$)/g, '/:id$1') ||
-    req.path;
-
-  res.on('finish', () => {
+  const complete = () => {
+    if (completed) return;
+    completed = true;
+    const route = normalizedRoute(req);
     const ms = Date.now() - start;
     const status = String(res.statusCode);
     const method = req.method;
@@ -90,7 +98,12 @@ function metricsMiddleware(req, res, next) {
     } catch (_e) {
       // ignore EMF errors
     }
-  });
+  };
+
+  // finish covers normal responses; close covers aborted connections that
+  // never emit finish, so the active-request gauge cannot leak.
+  res.on('finish', complete);
+  res.on('close', complete);
 
   next();
 }
