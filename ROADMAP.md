@@ -39,4 +39,4 @@ issues, security reports and real deployment needs.
 - A Kubernetes deployment path in the core repo; ECS/Compose are the supported
   targets.
 
-See [issues](../../issues) and [ADRs](docs/adr/README.md) for the current work.
+See [issues](https://github.com/your-org/your-repo/issues) and [ADRs](docs/adr/README.md) for the current work.
