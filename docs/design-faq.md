@@ -219,4 +219,4 @@ Métrica Fase 11: `make verify` verde + `README` 2m convence senior.
 - **Multi-AZ** `multi_az prod?true:false` ya (`database/main.tf:104`) pero `desired_count 1` → `enable_autoscaling min 2` HA.
 - **Secret rotation lambda** `docs/security/rotation.md:40` manual `ssm put-parameter` + `taint random_password`; prod lambda rotation.
 
-Documentado en `docs/security/threat-model.md` (riesgos residuales), `docs/security/rotation.md:1` (gaps operativos) y `docs/design-faq.md` para entrevista honesta.
+Documentado en `docs/security/threat-model.md` (riesgos residuales), `docs/security/rotation.md:1` (gaps operativos) y `docs/design-faq.md` para una revisión honesta.

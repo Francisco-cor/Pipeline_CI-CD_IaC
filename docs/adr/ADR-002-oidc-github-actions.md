@@ -66,7 +66,7 @@ A runner inside the VPC could use an instance profile instead of OIDC. Operation
 
 - Zero long-lived credentials stored anywhere (GitHub, developer machines, CI config)
 - Credentials are time-bounded: they expire after the workflow run
-- Scope is explicit in the trust policy — only `repo:owner/Pipeline_CI-CD_IaC:*` can assume the role
+- Scope is explicit in the trust policy — only `repo:owner/repo:*` can assume the role
 - CloudTrail entries show the GitHub workflow run ID, not an anonymous IAM user
 - No rotation process to maintain
 

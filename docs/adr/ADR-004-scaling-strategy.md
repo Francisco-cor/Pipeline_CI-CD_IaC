@@ -124,7 +124,7 @@ Prod toggle: `enable_sqs=true` → Terraform agrega `sqs:SendMessage`, `ReceiveM
 
 ### Trade-offs Accepted
 
-> Mantenemos toggles `false` por defecto para preservar historia FinOps $0 y validación `terraform validate` sin coste. Documentamos coste y migración `enable_nat_gateway=true` + `enable_alb=true` + `enable_redis=true` + `enable_sqs=true` en `environments/prod.tfvars` comentarios y `docs/scale.md` futuro. Esto permite entrevista: "¿Cómo escala a prod?" → "toggle, no rewrite".
+> Mantenemos toggles `false` por defecto para preservar historia FinOps $0 y validación `terraform validate` sin coste. Documentamos coste y migración `enable_nat_gateway=true` + `enable_alb=true` + `enable_redis=true` + `enable_sqs=true` en `environments/prod.tfvars` comentarios y `docs/scale.md` futuro. Esto permite explicar el escalado a producción como un toggle, sin reescritura.
 
 ## Alternatives Considered
 

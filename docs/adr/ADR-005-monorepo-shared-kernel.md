@@ -59,7 +59,7 @@ Build: `npm ci` en root instala `node_modules/@erp/shared` symlink + `services/*
 
 ### 3. Turborepo / Nx multi-package (rejected)
 
-- Añade orquestación `turbo run lint` + cache remoto — beneficio marginal con 3 servicios, complejidad extra para entrevista. `npm workspaces` nativo es suficiente; Fase 11 podría migrar a `turbo` si se añade `frontend/` Next.js.
+- Añade orquestación `turbo run lint` + cache remoto — beneficio marginal con 3 servicios, complejidad extra injustificada. `npm workspaces` nativo es suficiente; Fase 11 podría migrar a `turbo` si se añade `frontend/` Next.js.
 
 ### 4. Lerna (rejected)
 

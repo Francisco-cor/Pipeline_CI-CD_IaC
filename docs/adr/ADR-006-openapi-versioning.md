@@ -32,7 +32,7 @@ Testing contract: `packages/test-helpers` + `jest` coverage por servicio con obj
 ### Positive
 
 - **Contrato testeable:** `grep "if (!nombre"` =0 (Fase 3 métrica), `openapi.yaml` lint 0 errores (vs scaffold `undefined`), `POST /api/v1/productos {precio:0}` válido (falsy fix).
-- **Versionado sin breaking:** clientes antiguos `/api/productos` siguen 200 (NGINX + Express alias), nuevos usan `/api/v1` documentado en `openapi.yaml` + `frontend/` usa `v1` (compatible entrevista "¿Cómo versionas sin romper?").
+- **Versionado sin breaking:** clientes antiguos `/api/productos` siguen 200 (NGINX + Express alias), nuevos usan `/api/v1` documentado en `openapi.yaml` + `frontend/` usa `v1` (responde a "¿Cómo versionas sin romper?").
 - **Paginación estándar:** `Link` + `X-Total-Count` permite `frontend/app.js` `loadProductos(page)` + `X-Cache` key `productos:list:${page}:${limit}:${sort}` (Fase 10.5) sin cardinalidad alta (`http_request_duration_ms` labels `route` normalizado `/:id` en `metrics.js:46`).
 - **Errores consistentes:** 400 `VALIDATION_ERROR` con `details[{path,message,code}]`, 404 `NOT_FOUND`, 409 `STOCK_CONFLICT` (Fase 10.2), 429 `RATE_LIMITED` + `requestId` en cada error → `docs/observability.md:19` filter `requestId`.
 
@@ -66,7 +66,7 @@ Testing contract: `packages/test-helpers` + `jest` coverage por servicio con obj
 
 ### 5. Generación OpenAPI desde zod (`zod-to-openapi`) vs manual yaml (chosen manual)
 
-- Generación garantiza sync pero añade build step `zodToOpenAPI(productoSchema)` y dependencia. Manual `openapi.yaml` es legible en entrevista 60s y `prettier` no lo formatea — simplicidad preferida.
+- Generación garantiza sync pero añade build step `zodToOpenAPI(productoSchema)` y dependencia. Manual `openapi.yaml` es legible en 60s y `prettier` no lo formatea — simplicidad preferida.
 
 ## References
 
