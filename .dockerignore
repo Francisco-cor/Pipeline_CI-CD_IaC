@@ -40,3 +40,13 @@ docs/screenshots
 
 # Excluir pgdata si existe local
 pgdata
+
+# Local/agent artifacts
+.audit/
+.worktrees/
+.npm-cache/
+PLAN_*.md
+SONDEO_Y_MEJORAS.md
+
+# Frontend is built from its own context
+frontend/

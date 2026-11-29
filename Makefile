@@ -31,7 +31,7 @@ help:
 	@echo "  make sec-scan       - gitleaks detect + trivy fs (Fase 6.3)"
 	@echo "  make nuke           - down -v --remove-orphans (borra pgdata)"
 	@echo "  make verify         - lint + format-check + compose config + tf fmt/validate (Fase 7)"
-	@echo "  make verify-full    - verify + docs-links + tests con postgres real"
+	@echo "  make verify-full    - verify + docs-links + tests + ledger con postgres real"
 	@echo ""
 	@echo "Node 24.15+ (nvm use / asdf install). Ver CONTRIBUTING.md."
 
@@ -138,6 +138,7 @@ sec-scan:
 # Verify (lo que debe estar verde antes de push) — Fase 7
 # ---------------------------------------------------------------------------
 verify: lint format-check
+	bash scripts/check-rds-ca.sh
 	docker compose config -q && echo "compose config: ok"
 	terraform -chdir=terraform fmt -check -recursive && echo "terraform fmt: ok" || (echo "terraform fmt: run 'make tf-fmt'" && exit 1)
 	terraform -chdir=terraform init -backend=false -input=false >/dev/null && terraform -chdir=terraform validate -no-color && echo "terraform validate: ok"
@@ -152,4 +153,7 @@ verify-full: verify docs-links
 	@set -a; [ -f .env ] && . ./.env; set +a; \
 	  DATABASE_URL="postgresql://$${POSTGRES_USER:-erpadmin}:$${POSTGRES_PASSWORD:-test_password}@localhost:$${POSTGRES_PORT:-5432}/$${POSTGRES_DB:-erpdb}" \
 	  NODE_ENV=test npm test
-	@echo "verify-full: ok — lint + format + compose + tf + docs-links + tests con postgres"
+	@set -a; [ -f .env ] && . ./.env; set +a; \
+	  DATABASE_URL="postgresql://$${POSTGRES_USER:-erpadmin}:$${POSTGRES_PASSWORD:-test_password}@localhost:$${POSTGRES_PORT:-5432}/$${POSTGRES_DB:-erpdb}" \
+	  node scripts/check-stock-ledger.js
+	@echo "verify-full: ok — lint + format + compose + tf + docs-links + tests + ledger"

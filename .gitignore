@@ -91,3 +91,8 @@ terraform/tfplan
 terraform/plan.txt
 terraform/checkov.sarif
 terraform/.terraform/
+
+# Local audit/agent artifacts
+.audit/
+.worktrees/
+.npm-cache/
