@@ -38,6 +38,8 @@ function authConfig(env = process.env) {
     secret: env.JWT_SECRET || '',
     // Support PEMs pasted with literal \n escapes (common in .env files).
     publicKey: env.JWT_PUBLIC_KEY ? String(env.JWT_PUBLIC_KEY).replace(/\\n/g, '\n') : '',
+    issuer: String(env.JWT_ISSUER || '').trim(),
+    audience: String(env.JWT_AUDIENCE || '').trim(),
   };
 }
 

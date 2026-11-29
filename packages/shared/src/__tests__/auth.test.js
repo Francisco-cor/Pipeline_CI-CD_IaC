@@ -129,6 +129,35 @@ describe('JWT authentication', () => {
     expect(res.body.error.code).toBe('INVALID_TOKEN');
   });
 
+  it('enforces JWT_ISSUER and JWT_AUDIENCE when configured', async () => {
+    process.env.JWT_ISSUER = 'https://issuer.test';
+    process.env.JWT_AUDIENCE = 'erp-api';
+
+    const valid = jwt.sign({ sub: 'issuer-user', role: 'reader' }, SECRET, {
+      issuer: 'https://issuer.test',
+      audience: 'erp-api',
+      expiresIn: '1h',
+    });
+    const accepted = await request(buildApp())
+      .get('/secure')
+      .set('Authorization', `Bearer ${valid}`);
+    expect(accepted.status).toBe(200);
+
+    const wrongIssuer = jwt.sign({ sub: 'issuer-user', role: 'reader' }, SECRET, {
+      issuer: 'https://evil.test',
+      audience: 'erp-api',
+      expiresIn: '1h',
+    });
+    const rejected = await request(buildApp())
+      .get('/secure')
+      .set('Authorization', `Bearer ${wrongIssuer}`);
+    expect(rejected.status).toBe(401);
+    expect(rejected.body.error.code).toBe('INVALID_TOKEN');
+
+    delete process.env.JWT_ISSUER;
+    delete process.env.JWT_AUDIENCE;
+  });
+
   it('returns 403 when the role is insufficient', async () => {
     const res = await request(buildApp())
       .post('/write')

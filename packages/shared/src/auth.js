@@ -67,12 +67,17 @@ function normalizeAuth(payload) {
 }
 
 function verifyToken(token, env = process.env) {
-  const { secret, publicKey } = authConfig(env);
+  const { secret, publicKey, issuer, audience } = authConfig(env);
+  const options = {
+    algorithms: publicKey ? ['RS256'] : ['HS256'],
+    ...(issuer ? { issuer } : {}),
+    ...(audience ? { audience } : {}),
+  };
   try {
     if (publicKey) {
-      return jwt.verify(token, publicKey, { algorithms: ['RS256'] });
+      return jwt.verify(token, publicKey, options);
     }
-    return jwt.verify(token, secret, { algorithms: ['HS256'] });
+    return jwt.verify(token, secret, options);
   } catch (err) {
     if (err && err.name === 'TokenExpiredError') {
       throw authError('TOKEN_EXPIRED', 'token has expired');
