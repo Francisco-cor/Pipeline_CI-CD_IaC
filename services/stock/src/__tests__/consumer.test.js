@@ -39,6 +39,47 @@ describe('stock queue consumer', () => {
     expect(await cache.get('productos:list:1:20:created_at_desc')).toBeNull();
   });
 
+  it('invalidates every product in a multi-line order', async () => {
+    await cache.set('productos:id:7', { id: 7 }, 30);
+    await cache.set('productos:id:8', { id: 8 }, 30);
+    await cache.set('productos:list:1:20:created_at_desc', { body: [], total: 0 }, 30);
+
+    const result = await handleQueueEvent(
+      {
+        event: 'orden.creada',
+        data: {
+          items: [
+            { producto_id: 7, cantidad: 1 },
+            { producto_id: 8, cantidad: 2 },
+          ],
+        },
+      },
+      fakeClient()
+    );
+
+    expect(result).toEqual({ handled: true, productoIds: [7, 8] });
+    expect(await cache.get('productos:id:7')).toBeNull();
+    expect(await cache.get('productos:id:8')).toBeNull();
+    expect(await cache.get('productos:list:1:20:created_at_desc')).toBeNull();
+  });
+
+  it('rejects an invalid item inside a multi-line order', async () => {
+    await expect(
+      handleQueueEvent(
+        {
+          event: 'orden.creada',
+          data: {
+            items: [
+              { producto_id: 7, cantidad: 1 },
+              { producto_id: 8, cantidad: 0 },
+            ],
+          },
+        },
+        fakeClient()
+      )
+    ).rejects.toThrow('payload is invalid');
+  });
+
   it('ignores events owned by another consumer', async () => {
     const client = fakeClient();
     const result = await handleQueueEvent({ event: 'stock.actualizado', data: {} }, client);
