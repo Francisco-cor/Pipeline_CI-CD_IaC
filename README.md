@@ -106,14 +106,17 @@ With auth enabled and no verification key, the service refuses to boot.
 ```bash
 make test           # requires the postgres service and migrations
 make test-unit      # shared (except DB idempotency) + gateway, no DB
-make verify         # lint + format + compose config + terraform fmt/validate + CA check
-make verify-full    # verify + docs links + tests with real postgres + stock-ledger check
+make test-e2e-ui    # Playwright + axe against the dashboard (compose profile)
+make verify         # lint + format + migration lint + compose + terraform + CA check
+make verify-full    # verify + docs links + tests + stock ledger + data-model check
 ```
 
 The suite runs Jest per workspace with a coverage ratchet. `migrations` applies
 the schema and checks that `productos.stock` equals the `movimientos_stock`
-ledger. Integration tests use a real PostgreSQL instance; CI additionally runs
-ShellCheck, yamllint, actionlint, Trivy, Checkov and TFLint.
+ledger; `scripts/check-data-model.js` verifies that every table and column is
+documented. The dashboard suite uses Playwright with axe-core (WCAG A/AA plus a
+360 px overflow check). Integration tests use a real PostgreSQL instance; CI
+additionally runs ShellCheck, yamllint, actionlint, Trivy, Checkov and TFLint.
 
 ## Configuration
 

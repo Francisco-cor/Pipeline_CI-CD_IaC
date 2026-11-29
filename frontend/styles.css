@@ -136,12 +136,14 @@ main {
   margin: 20px auto;
   padding: 0 16px;
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  /* minmax(0, …) keeps long table/JSON content from widening the grid past the
+     viewport (the default `auto` min-width overflows at 360 px). */
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 16px;
 }
 @media (max-width: 900px) {
   main {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 .card {
@@ -149,6 +151,7 @@ main {
   border: 1px solid var(--border);
   border-radius: 14px;
   padding: 16px;
+  min-width: 0;
 }
 .card h2 {
   font-size: 14px;
@@ -231,10 +234,11 @@ pre {
 }
 a {
   color: var(--accent);
-  text-decoration: none;
+  /* Links sit inside prose blocks; color alone is not a distinguishable cue. */
+  text-decoration: underline;
 }
 a:hover {
-  text-decoration: underline;
+  text-decoration: none;
 }
 a:focus-visible,
 button:focus-visible,
@@ -271,7 +275,7 @@ select:focus-visible,
     max-width: 100%;
   }
   .kv {
-    grid-template-columns: 84px 1fr;
+    grid-template-columns: 84px minmax(0, 1fr);
   }
   .toast {
     left: 16px;
@@ -289,6 +293,7 @@ select:focus-visible,
 }
 
 td,
-th {
+th,
+.kv span {
   overflow-wrap: anywhere;
 }

@@ -3,7 +3,7 @@
 # Fase 2: agrega atajos para compose, lint, test, format
 # Uso: make help
 
-.PHONY: help doctor setup hooks dev dev-detached prod down logs ps test test-unit lint lint-fix format format-check docs-links commitlint nuke clean verify verify-full tf-fmt tf-validate tf-lint tf-checkov tf-plan-dev tf-plan-prod sec-scan
+.PHONY: help doctor setup hooks dev dev-detached prod down logs ps test test-unit test-e2e-ui lint lint-fix format format-check docs-links commitlint nuke clean verify verify-full tf-fmt tf-validate tf-lint tf-checkov tf-plan-dev tf-plan-prod sec-scan
 
 # Por defecto muestra ayuda
 help:
@@ -18,6 +18,7 @@ help:
 	@echo "  make ps             - docker compose ps"
 	@echo "  make test           - npm test en workspaces (requiere postgres — usa compose)"
 	@echo "  make test-unit      - tests sin DB (shared, salvo idempotency, + gateway)"
+	@echo "  make test-e2e-ui    - Playwright + axe contra el dashboard (compose --profile frontend)"
 	@echo "  make lint           - eslint --cache en todos los workspaces (Fase 6.5)"
 	@echo "  make lint-fix       - eslint --fix"
 	@echo "  make format         - prettier --write"
@@ -91,10 +92,10 @@ lint-fix:
 	npm run lint:fix
 
 format:
-	npx prettier --write "services/*/src/**/*.js" "packages/*/src/**/*.js" "migrations/**/*.js" "scripts/**/*.js" "*.js" "*.json" "*.md"
+	npx prettier --write "services/*/src/**/*.js" "packages/*/src/**/*.js" "migrations/**/*.js" "scripts/**/*.js" "frontend/**/*.js" "*.js" "*.json" "*.md"
 
 format-check:
-	npx prettier --check "services/*/src/**/*.js" "packages/*/src/**/*.js" "migrations/**/*.js" "scripts/**/*.js" "*.js" "*.json" "*.md"
+	npx prettier --check "services/*/src/**/*.js" "packages/*/src/**/*.js" "migrations/**/*.js" "scripts/**/*.js" "frontend/**/*.js" "*.js" "*.json" "*.md"
 
 test:
 	npm run test --workspaces --if-present
@@ -103,6 +104,11 @@ test-unit:
 	# idempotency.test.js needs a real postgres; it runs in `make test` / CI.
 	npm test --workspace @erp/shared -- --passWithNoTests --forceExit --testPathIgnorePatterns=idempotency
 	npm test --workspace svc-gateway
+
+test-e2e-ui:
+	# Requires the dashboard image and browsers: npx playwright install chromium
+	docker compose -f docker-compose.yml --profile frontend up -d --build --wait
+	npx playwright test
 
 docs-links:
 	bash scripts/check-docs-links.sh

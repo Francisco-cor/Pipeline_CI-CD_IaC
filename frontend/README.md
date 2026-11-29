@@ -48,6 +48,19 @@ policy and to `ERP_API_ALLOWLIST`. Do not restore `http://localhost:*` or a bare
 - All API calls have a 5s timeout and network errors are surfaced in the toast
   instead of leaving an unhandled rejection.
 
+## Tests
+
+```bash
+npx playwright install chromium   # once
+make test-e2e-ui                  # starts the frontend profile and runs the suite
+```
+
+The Playwright suite (`frontend/e2e/dashboard.spec.js`) checks the health cards,
+creates a product through the form and verifies the ledger-backed stock, scans
+the first paint with axe-core (WCAG 2.0/2.1 A/AA, serious and critical
+violations fail) and asserts no horizontal overflow at a 360 px viewport. CI runs
+it in the `e2e smoke` job with Chromium installed via `--with-deps`.
+
 ## Budget
 
 | Asset                         | Budget  |

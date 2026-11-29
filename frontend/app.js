@@ -234,7 +234,7 @@ async function loadOrdenes() {
       rows
         .map(
           o => `
-    <tr><td>${escapeHtml(o.id)}</td><td>${escapeHtml(o.producto_id)}</td><td>${escapeHtml(o.cantidad)}</td><td>${escapeHtml(o.total)}</td><td><button type="button" class="bff-btn" data-orden-id="${Number(o.id)}" aria-label="Aggregate product for order ${Number(o.id)}">include</button></td></tr>
+    <tr><td>${escapeHtml(o.id)}</td><td>${escapeHtml(o.producto_id)}</td><td>${escapeHtml(o.cantidad)}</td><td>${escapeHtml(o.total)}</td><td><button type="button" class="bff-btn" data-orden-id="${Number(o.id)}" aria-label="include product for order ${Number(o.id)}">include</button></td></tr>
   `
         )
         .join('') || '<tr><td colspan="5" class="muted">empty</td></tr>'

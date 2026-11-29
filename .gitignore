@@ -96,3 +96,7 @@ terraform/.terraform/
 .audit/
 .worktrees/
 .npm-cache/
+# Playwright
+.playwright-browsers/
+playwright-report/
+test-results/

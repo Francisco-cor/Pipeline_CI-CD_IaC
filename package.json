@@ -2,7 +2,7 @@
   "private": true,
   "name": "erp-pipeline-root",
   "version": "1.13.0",
-  "description": "Root workspace for the cloud-native microservices reference stack — shared lint/format. See services/*/package.json",
+  "description": "Root workspace for the cloud-native microservices reference stack \u2014 shared lint/format. See services/*/package.json",
   "workspaces": [
     "services/*",
     "migrations",
@@ -18,9 +18,12 @@
     "test": "npm run test --workspaces --if-present",
     "clean": "docker compose down -v --remove-orphans",
     "release": "semantic-release",
-    "changelog": "conventional-changelog -p angular -i CHANGELOG.md -s"
+    "changelog": "conventional-changelog -p angular -i CHANGELOG.md -s",
+    "test:e2e": "playwright test"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "^1.65.1",
     "@semantic-release/changelog": "^7.0.0",
     "@semantic-release/commit-analyzer": "^13.0.1",
     "@semantic-release/git": "^11.0.1",

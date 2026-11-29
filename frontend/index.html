@@ -22,7 +22,7 @@
           autocomplete="off"
           inputmode="url"
         />
-        <button id="apiSave" type="button" aria-label="Guardar API base URL">set API</button>
+        <button id="apiSave" type="button">set API</button>
         <label class="sr-only" for="tokenInput">Bearer token opcional</label>
         <input
           id="tokenInput"
@@ -32,8 +32,8 @@
           autocomplete="off"
           type="password"
         />
-        <button id="tokenSave" type="button" aria-label="Guardar token de sesión">set token</button>
-        <button id="btnRefresh" type="button" aria-label="Refrescar datos">refresh</button>
+        <button id="tokenSave" type="button">set token</button>
+        <button id="btnRefresh" type="button">refresh</button>
       </div>
     </header>
 
@@ -127,7 +127,7 @@ BFF: select “include” on an order → GET /api/v1/ordenes/:id?include=produc
 
       <section class="card" aria-labelledby="stockTitle">
         <h2 id="stockTitle">Stock — TX + invariant</h2>
-        <table id="stockTable" aria-label="Movimientos de stock"></table>
+        <table id="stockTable" aria-label="Stock movements"></table>
         <form id="stockForm" class="row mt-8">
           <label class="sr-only" for="stock-prod">Movement product</label>
           <select id="stock-prod" name="producto_id" class="grow"></select>

@@ -71,6 +71,10 @@ make test-unit
   directly.
 - End-to-end: `docker compose -f docker-compose.yml up -d --build --wait` then
   `bash scripts/e2e.sh`. Down with `docker compose -f docker-compose.yml down -v`.
+- Dashboard: `npx playwright install chromium` once, then `make test-e2e-ui`
+  (starts the `frontend` compose profile). The suite creates a uniquely named
+  product and fails on serious/critical WCAG A/AA axe violations or horizontal
+  overflow at 360 px.
 - If you touch `migrations/sql/*`, the migration must be idempotent, checksum
   safe, and ordered after the highest applied migration. CI applies it twice and
   reconciles the stock ledger.

@@ -78,9 +78,15 @@ cache: `docker compose build --no-cache productos`.
 ```bash
 make test-unit    # shared (except DB idempotency) + gateway, no DB
 make test         # all workspaces against local postgres
-make verify       # lint, format, compose config, terraform validate, RDS CA check
-make verify-full  # verify + docs links + tests + stock-ledger reconciliation
+make test-e2e-ui  # Playwright + axe against the dashboard (frontend profile)
+make verify       # lint, format, migration lint, compose, terraform, RDS CA check
+make verify-full  # verify + docs links + tests + ledger + data-model check
 ```
+
+`make test-e2e-ui` builds the `frontend` profile, runs Chromium from
+`npx playwright install chromium`, checks the dashboard flows, fails on
+serious/critical WCAG A/AA violations and asserts there is no horizontal
+overflow at 360 px. Set `E2E_BASE_URL` to test another origin.
 
 ## Troubleshooting
 

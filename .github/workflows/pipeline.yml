@@ -234,7 +234,7 @@ jobs:
         run: npm ci --silent
 
       - name: Prettier check
-        run: npx prettier --check "services/*/src/**/*.js" "packages/*/src/**/*.js" "migrations/**/*.js" "scripts/**/*.js" "*.js" "*.json" "*.md"
+        run: npx prettier --check "services/*/src/**/*.js" "packages/*/src/**/*.js" "migrations/**/*.js" "scripts/**/*.js" "frontend/**/*.js" "*.js" "*.json" "*.md"
 
       - name: Summary
         if: always()
@@ -655,34 +655,71 @@ jobs:
       always() && needs.changes.outputs.e2e == 'true' &&
       (needs.test.result == 'success' || needs.changes.outputs.code != 'true')
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install workspace dependencies
+        run: npm ci --silent
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ hashFiles('package-lock.json') }}
+
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
       # Use the base file only: the override mounts sources and runs nodemon,
-      # which is a dev setup, not what we want to smoke-test in CI.
+      # which is a dev setup, not what we want to smoke-test in CI. The frontend
+      # profile is needed for the Playwright/axe dashboard checks.
       - name: Build and up
-        run: docker compose -f docker-compose.yml up -d --build --wait
-      - name: Wait for nginx healthy
+        run: docker compose -f docker-compose.yml --profile frontend up -d --build --wait
+      - name: Wait for nginx and dashboard
         run: |
           for i in 1 2 3 4 5 6; do
-            if curl -sf http://localhost:80/health >/dev/null; then echo "nginx ready"; exit 0; fi
+            if curl -sf http://localhost:80/health >/dev/null && curl -sf http://localhost:8080/ >/dev/null; then
+              echo "nginx and dashboard ready"
+              exit 0
+            fi
             sleep 5
           done
-          docker compose -f docker-compose.yml logs
+          docker compose -f docker-compose.yml --profile frontend logs
           exit 1
-      - name: Run e2e smoke
+      - name: Run API e2e smoke
         run: bash scripts/e2e.sh
+      - name: Run dashboard Playwright + axe
+        env:
+          E2E_BASE_URL: http://localhost:8080
+        run: npx playwright test
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: playwright-report
+          path: |
+            playwright-report
+            test-results
+          retention-days: 7
       - name: Logs on failure
         if: failure()
-        run: docker compose -f docker-compose.yml logs
+        run: docker compose -f docker-compose.yml --profile frontend logs
       - name: Down
         if: always()
-        run: docker compose -f docker-compose.yml down -v
+        run: docker compose -f docker-compose.yml --profile frontend down -v
       - name: Summary
         if: always()
         run: |
           echo "## e2e smoke" >> $GITHUB_STEP_SUMMARY
           echo "- compose + nginx → servicios passed" >> $GITHUB_STEP_SUMMARY
+          echo "- dashboard Playwright + axe (WCAG A/AA, 360 px) passed" >> $GITHUB_STEP_SUMMARY
 
   # ---------------------------------------------------------------------------
   # Job 3: Terraform (PRs only) — Fase 6.4
