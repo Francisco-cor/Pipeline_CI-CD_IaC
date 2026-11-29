@@ -1,107 +1,107 @@
-# API — ERP Pipeline (Fase 3)
+# API
 
-> Base URL local: `http://localhost:80` (NGINX). También directo `http://localhost:3001|3002|3003`.
-> Spec: `docs/openapi.yaml:1` (OpenAPI 3.1).
+Base URL through the edge: `http://localhost:80` in compose. Direct service
+ports are `3001`–`3004`. OpenAPI 3.1: [`openapi.yaml`](openapi.yaml).
 
-## Versionado
+## Versioning
 
-- **Legacy compat:** `/api/productos`, `/api/ordenes`, `/api/stock` (proxy a `/productos` etc.)
-- **Versioned:** `/api/v1/productos` (recomendado) — mismo handler, mismo `router` montado en `services/productos/src/index.js:29-33`.
-- NGINX mantiene ambos (ver `nginx/nginx.conf:44-56`, `nginx.local.conf:36-54`). Servicios montan `/productos` + `/api/productos` + `/api/v1/productos`.
+- **Recommended:** `/api/v1/productos`, `/api/v1/ordenes`, `/api/v1/stock`,
+  `/api/v1/bff/...`.
+- **Compatibility aliases:** `/api/productos`, `/api/ordenes`, `/api/stock`
+  (same router).
+- Services also expose the bare `/productos`, `/ordenes`, `/stock` paths when
+  called directly; use the edge for normal traffic.
 
 ## Health
 
-| Endpoint                                    | Descripción                                      |
-| ------------------------------------------- | ------------------------------------------------ |
-| `GET /health`                               | NGINX liveness                                   |
-| `GET /api/productos/health`                 | readiness (DB `SELECT 1`) — alias legacy         |
-| `GET /api/v1/productos/health`              | alias versioned                                  |
-| `GET /health/live`                          | liveness sin DB (`uptime_s`) — ECS `healthCheck` |
-| `GET /health/ready`                         | readiness (DB + draining) — 503 durante shutdown |
-| `GET /api/productos/health/live` y `/ready` | via NGINX                                        |
+| Endpoint                                       | Meaning                                                                     |
+| ---------------------------------------------- | --------------------------------------------------------------------------- |
+| `GET /health` (nginx)                          | edge liveness, no upstream call                                             |
+| `GET /health/live` (through the edge)          | productos liveness, no DB                                                   |
+| `GET /health/ready`                            | readiness: 200 when the DB is reachable, **503** when not or while draining |
+| `GET /api/v1/{productos,ordenes,stock}/health` | per-service readiness                                                       |
+| `GET /health/details`                          | diagnostics: pool, memory, uptime; 404 in production                        |
 
-El contenedor usa `/health/live` para liveness (un failover de RDS no debe reiniciar
-la tarea en bucle). `/health/ready` devuelve 503 mientras el proceso drena tras
-`SIGTERM`; el ALB deja de enviar tráfico antes de cerrar el server.
+ECS uses `/health/live` for container health so a database failover does not
+restart the task in a loop. The ALB uses `/health` on nginx.
 
-## Paginación (Fase 3.7)
+## Pagination
 
-`GET /api/v1/productos?page=1&limit=20&sort=created_at_desc`
+```http
+GET /api/v1/productos?page=1&limit=20&sort=created_at_desc
+```
 
-- `page` 1..10000 default 1, `limit` 1..100 default 20, `sort` `created_at_desc|created_at_asc`
-- El orden es determinístico (`created_at, id`) y usa índices compuestos (`010_pagination_indexes.sql`).
-- Headers: `X-Total-Count`, `X-Page`, `X-Limit`, `X-Total-Pages`, `Link: <...>; rel="next"`
-- Body compat: `{ data: [], count: <pageSize>, total, page, limit }` — `count` mantenido para tests antiguos.
+- `page` 1..10000, default 1; `limit` 1..100, default 20.
+- `sort`: `created_at_desc` (default) or `created_at_asc`. The SQL order is
+  `(created_at, id)`, deterministic and backed by composite indexes.
+- Headers: `X-Total-Count`, `X-Page`, `X-Limit`, `X-Total-Pages`, and RFC5988
+  `Link` with `self`, `first`, `prev`, `next`, `last`. Link targets are relative
+  and preserve `sort` and future filters, so they survive a TLS-terminating
+  proxy.
+- Body: `{ data: [], count, total, page, limit }`. `count` is the current page
+  size and is kept for compatibility.
 
-## Validación (Fase 3.3)
+## Validation
 
-Zod en `packages/shared/src/validate.js:8-35` + `validate(schema)` middleware.
+Zod schemas live in `packages/shared/src/validate.js`.
 
-- `POST /api/v1/productos` → `productoCreateSchema` (`nombre` 1-255, `precio` 0..99999999.99, `stock` inicial opcional)
-- `PUT /api/v1/productos/:id` → `productoUpdateSchema` (solo `nombre`/`precio`; **nunca** `stock`)
-- `POST /api/v1/ordenes` → `ordenSchema` (`producto_id`, `cantidad`; `total` es advisory y se calcula en servidor)
-- `POST /api/v1/stock` → `stockSchema` (`tipo` enum, `cantidad` 1..2147483647)
+- `POST /productos`: `nombre` 1–255, `precio` 0..99999999.99, optional initial
+  `stock` (0..2147483647). Opening stock is written as a ledger movement.
+- `PUT /productos/:id`: only `nombre` and `precio`. Stock is never editable here.
+- `POST /ordenes`: `producto_id`, `cantidad` 1..2147483647; `total` is advisory
+  and ignored. The server computes `precio * cantidad` and reserves stock in the
+  same transaction.
+- `POST /stock`: `producto_id`, `cantidad`, `tipo` in `entrada|salida`.
 
-Error 400 → `{ error: { code: "VALIDATION_ERROR", message, details:[{path,message,code}], requestId } }`
+A validation failure returns `400 VALIDATION_ERROR` with
+`details: [{ path, message, code }]`.
 
-## Stock como ledger
+## Errors
 
-`productos.stock` es una proyección de `movimientos_stock`, no un campo editable:
+```json
+{
+  "error": {
+    "code": "VALIDATION_ERROR",
+    "message": "validation failed",
+    "details": [{ "path": "precio", "message": "Expected number", "code": "invalid_type" }],
+    "requestId": "..."
+  }
+}
+```
 
-- `POST /productos` con `stock>0` inserta el producto en 0 y un movimiento `entrada` inicial en la misma transacción.
-- `PUT /productos/:id` ignora `stock`; para ajustar inventario usar `POST /stock`.
-- `POST /ordenes` inserta `salida` en la misma transacción que la orden, bajo `SELECT ... FOR UPDATE`; si no hay stock devuelve `409 STOCK_CONFLICT` y no crea la orden.
-- El trigger `005_stock_invariant.sql` es el único escritor de `productos.stock`; un consumer SQS no vuelve a descontar.
+| Code                                               | HTTP | When                                       |
+| -------------------------------------------------- | ---- | ------------------------------------------ |
+| `VALIDATION_ERROR`                                 | 400  | Zod, malformed JSON, invalid id, overflow  |
+| `UNAUTHORIZED` / `INVALID_TOKEN` / `TOKEN_EXPIRED` | 401  | missing, invalid or expired JWT            |
+| `FORBIDDEN`                                        | 403  | role/scope cannot perform the operation    |
+| `NOT_FOUND`                                        | 404  | missing route/resource                     |
+| `STOCK_CONFLICT`                                   | 409  | exit or order without enough stock         |
+| `CONFLICT`                                         | 409  | unique/FK constraint                       |
+| `IDEMPOTENCY_KEY_REUSED`                           | 409  | same key with a different body             |
+| `IDEMPOTENCY_IN_PROGRESS`                          | 409  | original request is still in flight        |
+| `UPSTREAM_UNAVAILABLE`                             | 503  | BFF cannot reach the orders service        |
+| `INTERNAL_ERROR`                                   | 500  | unexpected error; details are never leaked |
 
-## Idempotencia
+Every response carries `X-Request-Id`; a client-supplied value is preserved only
+if it is 1–128 safe characters.
 
-`POST /api/v1/ordenes` y `POST /api/v1/stock` aceptan `Idempotency-Key`.
+## Authentication and RBAC
 
-- Misma key + mismo body → se replaya la respuesta original (`Idempotent-Replayed: true`).
-- Misma key + body distinto → `409 IDEMPOTENCY_KEY_REUSED`.
-- Key en progreso → `409 IDEMPOTENCY_IN_PROGRESS` con `Retry-After`.
-- Las respuestas 5xx liberan la key; TTL de limpieza 24 h (`IDEMPOTENCY_TTL_HOURS`).
+Data routes require `Authorization: Bearer <JWT>` when `AUTH_ENABLED=true`
+(always true in deployed environments; false locally by default).
 
-## Errores de dominio
+- HS256 with `JWT_SECRET`, or RS256 with `JWT_PUBLIC_KEY`; optional
+  `JWT_ISSUER`/`JWT_AUDIENCE` claim checks.
+- Roles: `reader` (GET), `operator` (GET + POST/PUT), `admin` (also DELETE).
+- Scopes (`scopes` or `scope` claim) are additive and checked with
+  `requireScope` on endpoints that need them.
+- With auth enabled and no verification key the service refuses to boot; a
+  running service returns `503 AUTH_NOT_CONFIGURED` instead of bypassing auth.
+- Public routes: `GET /`, `/health`, `/health/live`, `/health/ready`.
+  Diagnostics (`/metrics`, `/health/details`, `/_circuit`, `/bff/health`) return
+  404 in production unless `ENABLE_DIAGNOSTICS=true`.
 
-| Código                    | HTTP | Cuándo                                           |
-| ------------------------- | ---- | ------------------------------------------------ |
-| `STOCK_CONFLICT`          | 409  | salida/orden sin stock suficiente                |
-| `CONFLICT`                | 409  | unique/FK constraint (`23505`/`23503`)           |
-| `VALIDATION_ERROR`        | 400  | Zod, JSON malformado, overflow (`22P02`/`22003`) |
-| `IDEMPOTENCY_KEY_REUSED`  | 409  | misma key con otro body                          |
-| `IDEMPOTENCY_IN_PROGRESS` | 409  | request original aún en vuelo                    |
-
-## Fix falsy (Fase 3.4)
-
-- `stock ?? 0` en `productos.js:24` (no `stock || 0` que rompe `stock=0`)
-- `z.coerce.number` + `finite()` para `precio=0` válido (antes `if (!nombre || precio==null)` perdía 0)
-
-## Autenticación y autorización (Fase 2 seguridad)
-
-Las rutas de datos (`/api/productos`, `/api/v1/ordenes`, `/api/v1/stock`, etc.)
-requieren `Authorization: Bearer <JWT>` cuando `AUTH_ENABLED` está activo.
-
-| Rol        | Lecturas | POST/PUT | DELETE |
-| ---------- | -------- | -------- | ------ |
-| `reader`   | ✅       | ❌ 403   | ❌ 403 |
-| `operator` | ✅       | ✅       | ❌ 403 |
-| `admin`    | ✅       | ✅       | ✅     |
-
-- Algoritmos: HS256 con `JWT_SECRET` (default) o RS256 con `JWT_PUBLIC_KEY`.
-- Claims: `sub`, `role`, `tenant_id` (o `tenantId`), `scopes` (array o string).
-- `AUTH_ENABLED` default: `true` en `prod`/`production`, `false` en dev/test.
-  Con auth activa y sin clave de verificación el servicio **no arranca**
-  (`assertAuthConfig`) o devuelve `503 AUTH_NOT_CONFIGURED` si ya está corriendo.
-- Sin token / token inválido → `401 UNAUTHORIZED` / `INVALID_TOKEN` /
-  `TOKEN_EXPIRED`; rol insuficiente → `403 FORBIDDEN`.
-- Rutas públicas: `GET /` (metadata), `/health`, `/health/live`,
-  `/health/ready`. `/metrics`, `/health/details`, `/_circuit` y `/bff/health`
-  son diagnósticos y devuelven 404 en prod (`ENABLE_DIAGNOSTICS=false`).
-- `scopes` se validan aparte con `requireScope(...)` cuando un endpoint lo
-  necesita.
-
-### Token local
+Local token:
 
 ```bash
 export JWT_SECRET=dev-only-secret
@@ -109,97 +109,89 @@ TOKEN=$(node scripts/issue-token.js --sub alice --role admin --tenant acme)
 curl -H "Authorization: Bearer $TOKEN" http://localhost:80/api/v1/productos
 ```
 
-### Audit log
+## Idempotency
 
-Las mutaciones (`POST`/`PUT`/`PATCH`/`DELETE`) se registran en `audit_log`
-(`011_audit_log.sql`) con `actor_sub`, `actor_role`, `tenant_id`, `action`
-(`post:productos`), `resource`, `resource_id`, `status`, `request_id` y
-`metadata` JSONB. El insert es best-effort: si falla, se loguea
-`audit_write_failed` y la respuesta original no se altera. `AUDIT_ENABLED=false`
-desactiva la escritura (no recomendado en prod).
+`POST /api/v1/ordenes` and `POST /api/v1/stock` accept `Idempotency-Key`.
 
-## Seguridad de transporte y borde (Fase 2 seguridad)
+- Same key + same body + same principal → replays the original 2xx response
+  with `Idempotent-Replayed: true`.
+- Same key + different body → `409 IDEMPOTENCY_KEY_REUSED`.
+- Identity includes `sub` and `tenant_id`; two users cannot replay each other's
+  response.
+- Only 2xx responses are cached. A 4xx/5xx releases the key so the client can
+  retry (for example after stock is replenished).
+- A crashed original leaves an `in_progress` lease that the next request can
+  take over after it expires. A background timer deletes expired rows
+  (`IDEMPOTENCY_TTL_HOURS`, default 24).
 
-- `rds.force_ssl=1` en el parameter group; la app usa `sslmode`/CA bundle en prod.
-- Redis: `rediss://` + AUTH token generado por Terraform, cifrado en tránsito y
-  en reposo; la URL vive en SSM (`/erp/<env>/redis-url`) y ECS la inyecta como
-  secreto.
-- SQS: SSE administrado + política que deniega transporte sin TLS.
-- CORS: `CORS_ORIGIN` es una allowlist separada por comas. En prod sin
-  allowlist no se emite `Access-Control-Allow-Origin` (fail closed); dev/test
-  mantienen `*`.
-- Rate limit detrás del ALB: NGINX configura `real_ip` con rangos privados,
-  `real_ip_header X-Forwarded-For`, `real_ip_recursive on`; el hop BFF reescribe
-  `X-Forwarded-For` con `$remote_addr`. `TRUST_PROXY` configurable
-  (`1` por defecto, `false`, número de hops o CIDRs).
-- NGINX de prod devuelve 404 para `/metrics`, `/health/details`,
-  `/bff/health` y sus alias; `nginx.local.conf` conserva el acceso para dev.
+## Stock ledger
 
-## Seguridad (Fase 3.5)
+`productos.stock` is a projection of `movimientos_stock`:
 
-- `helmet` + `cors` (allowlist `CORS_ORIGIN`) + `compression` + `requestIdMiddleware` (`uuid`) en `packages/shared/src/middleware.js`
-- Cada request loguea `requestId` (`services/productos/src/index.js`)
-- NGINX añade `X-Content-Type-Options`, `X-Frame-Options`, etc. (`nginx.conf`)
-- Response header `X-Request-Id`
-- Diagnósticos gateados por `ENABLE_DIAGNOSTICS` (default false en prod).
+- `POST /productos` with initial stock inserts an `entrada` and publishes
+  `stock.actualizado` in the same transaction.
+- `POST /ordenes` locks the product row, checks availability, inserts the order
+  and a `salida`, and commits both events. A 201 means stock was reserved once.
+- `POST /stock` is the manual adjustment path; it is idempotent and invalidates
+  the product cache.
+- `PUT /productos/:id` never changes stock. Editing a movement is rejected by a
+  database trigger; use a compensating movement.
 
-## Errores (Fase 3.6)
+## Audit
 
-Central `errorHandler` en `packages/shared/src/errors.js:23-50` + `notFoundHandler`.
+Every mutation writes `audit_log` (`actor_sub`, `actor_role`, `tenant_id`,
+`action`, `resource`, `resource_id`, `status`, `request_id`, `metadata`). The
+insert is best-effort: an audit failure is logged as `audit_write_failed` and
+does not change the response. `AUDIT_ENABLED=false` disables writes (not
+recommended in production).
 
-- 4xx → `warn` log, 5xx → `error` log + `stack`
-- 500 nunca expone `err.message` si no es `AppError` operacional → `internal error`
-- 404 → `{ error: { code: "NOT_FOUND", message: "route ... not found", requestId } }`
+## Transport and edge
 
-## Ejemplos
+- PostgreSQL: `DB_SSL_MODE=verify-full` in production with the AWS RDS CA bundle
+  in `certs/rds-ca-bundle.pem`; `rds.force_ssl=1` on the parameter group.
+- Redis: `rediss://` + AUTH token, injected from SSM as an ECS secret.
+- SQS: managed SSE and a queue policy that denies non-TLS transport.
+- CORS: `CORS_ORIGIN` is a comma-separated allowlist. Production without an
+  allowlist emits no CORS headers (fail closed); dev/test use `*`.
+- Rate limit: NGINX `30r/s` with burst 60, and a per-process application limiter
+  (100/min by default). `TRUST_PROXY` controls which `X-Forwarded-For` hops are
+  trusted; the edge sets `X-Real-IP` and overwrites `X-Forwarded-For` on the BFF
+  hop.
+
+## Examples
 
 ```bash
 # Health
 curl -i http://localhost:80/health
-curl -i http://localhost:80/api/v1/productos/health
-curl -i http://localhost:80/api/v1/productos/health/live
+curl -i http://localhost:80/api/v1/productos/health/ready
 
-# Productos paginado
-curl "http://localhost:80/api/v1/productos?page=2&limit=5&sort=created_at_asc" -i
-# Headers: X-Total-Count, Link
+# Paginated products with cache
+curl -i "http://localhost:80/api/v1/productos?page=2&limit=5&sort=created_at_asc"
+curl -i "http://localhost:80/api/v1/productos?limit=1" | grep -i x-cache
 
-# Crear producto (precio 0 y stock 0 válidos — test falsy fix)
+# Create a product with opening stock
 curl -X POST http://localhost:80/api/v1/productos \
   -H "Content-Type: application/json" \
-  -d '{"nombre":"Tornillo M8","precio":0,"stock":0}' | jq
+  -d '{"nombre":"Bolt M8","precio":0.35,"stock":100}'
 
-# Validación 400
-curl -X POST http://localhost:80/api/v1/productos \
-  -H "Content-Type: application/json" \
-  -d '{"nombre":"","precio":-5}' | jq
-# => { error: { code:"VALIDATION_ERROR", details:[...] } }
-
-# Orden con FK 404
+# Idempotent order
 curl -X POST http://localhost:80/api/v1/ordenes \
   -H "Content-Type: application/json" \
-  -d '{"producto_id":9999,"cantidad":2}' | jq
+  -H "Idempotency-Key: order-2026-0001" \
+  -d '{"producto_id":1,"cantidad":2}'
 
-# Orden idempotente: reintentar con la misma key devuelve la misma orden
-curl -X POST http://localhost:80/api/v1/ordenes \
-  -H "Content-Type: application/json" \
-  -H "Idempotency-Key: orden-2026-0001" \
-  -d '{"producto_id":1,"cantidad":2}' | jq
+# BFF through the gateway
+curl "http://localhost:80/api/v1/bff/ordenes/1?include=producto" | jq
 
-# Stock (el PUT de productos ya no cambia stock; usar movimientos)
+# Manual stock movement (409 when selling more than available)
 curl -X POST http://localhost:80/api/v1/stock \
   -H "Content-Type: application/json" \
   -H "Idempotency-Key: stock-2026-0001" \
-  -d '{"producto_id":1,"cantidad":5,"tipo":"entrada"}' | jq
+  -d '{"producto_id":1,"cantidad":5,"tipo":"entrada"}'
 ```
 
-## Colecciones y clientes
+## Collections
 
-- `docs/requests.http` — VS Code REST Client (requests listos para ejecutar).
-- `docs/openapi.yaml` — contrato OpenAPI 3.1; importable en Insomnia/Postman.
-- No hay colección Bruno versionada: la referencia que existía
-  (`docs/bruno/collection.json`) nunca se agregó al repo y se eliminó.
-
-## Compatibilidad
-
-- Clientes antiguos usando `/api/productos` siguen funcionando (NGINX proxy legacy + servicio monta `/api/productos`).
-- Nuevos usar `/api/v1/...` (documentado en OpenAPI).
+- [`requests.http`](requests.http) for the VS Code REST Client.
+- [`openapi.yaml`](openapi.yaml) imports into Insomnia/Postman.
+- No Bruno collection is versioned; the old reference was never committed.

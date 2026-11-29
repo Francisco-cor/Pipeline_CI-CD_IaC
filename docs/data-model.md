@@ -1,8 +1,11 @@
-# Data Model — ERP Pipeline (Fase 5)
+# Data model
 
-> Esquema PostgreSQL 15, migraciones versionadas con `schema_migrations` + `pg_advisory_lock`.
+PostgreSQL 15. The schema is versioned by `migrations/run.js` with a
+`schema_migrations` table, SHA-256 checksums, `pg_advisory_lock` and per-file
+transactions (or an explicit `-- migrate:no-transaction` opt-out for concurrent
+index builds).
 
-## ER Diagram
+## ER diagram
 
 ```mermaid
 erDiagram
@@ -33,97 +36,200 @@ erDiagram
         timestamptz created_at
         timestamptz updated_at
     }
+    outbox_events {
+        uuid event_id PK
+        varchar event_type
+        jsonb payload
+        int attempts
+        timestamptz published_at
+        timestamptz dead_at
+    }
+    inbox_events {
+        uuid event_id PK
+        varchar event_type
+        timestamptz processed_at
+    }
+    idempotency_keys {
+        bigint id PK
+        varchar scope
+        varchar key
+        text actor_sub
+        text tenant_id
+        timestamptz expires_at
+    }
+    audit_log {
+        bigint id PK
+        text actor_sub
+        varchar action
+        varchar resource
+        int status
+        timestamptz occurred_at
+    }
     schema_migrations {
         text version PK
+        text checksum
         timestamptz applied_at
     }
 ```
 
-## Tablas
+## Tables
 
 ### productos
 
-- `id SERIAL PK`, `nombre VARCHAR(255) NOT NULL`, `precio NUMERIC(10,2) CHECK >=0`, `stock INTEGER DEFAULT 0 CHECK >=0`, `created_at`, `updated_at`
-- Índices: `idx_productos_nombre_trgm` GIN trigram (`006_trigram_search.sql:5`), `idx_productos_precio`, `idx_productos_stock`, `idx_productos_nombre_unique` (si no hay duplicados)
+- `id SERIAL PK`, `nombre VARCHAR(255) NOT NULL`, `precio NUMERIC(10,2) CHECK >=0`,
+  `stock INTEGER DEFAULT 0 CHECK >=0`, `created_at`, `updated_at`.
+- Indexes: GIN trigram on `nombre` (`006`), `precio`, `stock`, unique `nombre`
+  when the existing data has no duplicates, and `(created_at, id)` for
+  deterministic pagination (`010`).
+- `stock` is a **projection** of `movimientos_stock`, not a free-form field. The
+  trigger in `005` is the only writer; `POST /productos` records opening stock as
+  an `entrada` movement in the same transaction.
 
 ### ordenes
 
-- `producto_id INTEGER FK productos(id)`, `cantidad CHECK >0`, `total CHECK >=0`, `estado IN ('pendiente','procesada','cancelada') DEFAULT 'pendiente'`, `created_at`, `updated_at` (añadido en `004_updated_at_ordenes_stock.sql:5`)
-- Índices: `idx_ordenes_producto_id`, `idx_ordenes_estado`, `idx_ordenes_created_at DESC`
+- `producto_id INTEGER FK productos(id)`, `cantidad CHECK >0`,
+  `total NUMERIC(10,2) CHECK >=0`, `estado IN ('pendiente','procesada','cancelada')`
+  default `pendiente`, `created_at`, `updated_at` (`004`).
+- Indexes: `producto_id`, `estado`, `(created_at, id)`.
+- The API computes `total = precio * cantidad` and inserts `estado='procesada'`.
+  The client `total` is advisory and ignored. There are no line items or
+  price snapshots yet; this is a deliberate small reference domain, listed as
+  future work in `ROADMAP.md`.
 
 ### movimientos_stock
 
-- `producto_id FK`, `cantidad CHECK >0`, `tipo IN ('entrada','salida')`, `created_at`, `updated_at` (004)
-- Índices: `idx_stock_producto_id`, `idx_stock_tipo`
+- `producto_id FK`, `cantidad INTEGER CHECK >0`,
+  `tipo IN ('entrada','salida')`, `created_at`, `updated_at` (`004`).
+- Indexes: `producto_id`, `tipo`, `(created_at, id)`.
+- Append-only: `012` adds a `BEFORE UPDATE` trigger that raises. Correction is a
+  compensating movement, never an edit. `DELETE` remains available to a
+  privileged operator for repair and is reversed by the `005` trigger.
 
 ### schema_migrations
 
-- `version TEXT PK` (nombre archivo `001_...sql`), `applied_at`
-- Gestionado por `migrations/run.js:14-48` (BEGIN/COMMIT por archivo, `pg_advisory_lock 727727727`, skip si ya aplicado)
+- `version TEXT PK` (file name), `checksum TEXT`, `applied_at TIMESTAMPTZ`.
+- The runner refuses an applied file whose content changed, refuses a pending
+  file that sorts before the highest applied version unless
+  `MIGRATIONS_ALLOW_OUT_OF_ORDER=true`, and moves the explicit 007→008 rename
+  only when the content checksum matches.
+
+### outbox_events / inbox_events (`008`, `015`)
+
+- The producer inserts the domain row and its outbox row in one transaction.
+  `queue.js` claims pending rows with `FOR UPDATE SKIP LOCKED`, publishes to
+  SQS, and sets `published_at`.
+- Retries use exponential backoff. After `OUTBOX_MAX_ATTEMPTS` (default 10),
+  `dead_at` marks a terminal failure so the relay stops claiming it; inspect and
+  replay it manually.
+- `inbox_events` records `event_id` before the handler commits, making
+  redeliveries harmless. It stores no payload; add one if you need replay
+  evidence.
+
+### idempotency_keys (`009`, `014`)
+
+- Unique `(scope, actor_sub, tenant_id, key)`; `request_hash` detects the same
+  key with a different body.
+- `claimed_at`/`expires_at` form a lease. An expired `in_progress` row can be
+  taken over by the next request. Only 2xx responses are stored; 4xx/5xx release
+  the key. A cleanup timer deletes expired rows.
+- The key is scoped by the JWT `sub`/`tenant_id`, so two callers cannot replay
+  each other's response.
+
+### audit_log (`011`)
+
+- `actor_sub`, `actor_role`, `tenant_id`, `action`, `resource`, `resource_id`,
+  `status`, `request_id`, `metadata JSONB`, `occurred_at`.
+- Written best-effort on `res.finish` for mutating methods. It is **not**
+  append-only at the database level and has no retention yet; see the roadmap.
 
 ## Triggers
 
-### updated_at (002 + 004)
+### updated_at (`002`, `004`)
 
-- Función `set_updated_at()` (`002_updated_at_trigger.sql:12`) → `NEW.updated_at = NOW()`
-- Triggers: `productos_set_updated_at`, `ordenes_set_updated_at`, `movimientos_stock_set_updated_at` — `BEFORE UPDATE`
+`set_updated_at()` sets `NEW.updated_at = NOW()` on `BEFORE UPDATE` for
+`productos`, `ordenes` and `movimientos_stock`.
 
-### stock invariant (005)
+### Stock invariant (`005`, `012`)
 
-- Función `check_and_update_stock()` (`005_stock_invariant.sql:6-56`)
-  - `INSERT entrada` → `productos.stock + cantidad`
-  - `INSERT salida` → `productos.stock - cantidad`, `RAISE EXCEPTION` si <0
-  - `DELETE` revierte
-  - `FOR UPDATE` lock en `productos` evita race
-- Triggers: `trg_stock_invariant_insert` (AFTER INSERT), `trg_stock_invariant_delete` (AFTER DELETE)
-- `UPDATE` en `movimientos_stock` bloqueado (usar DELETE+INSERT)
+`check_and_update_stock()` runs `AFTER INSERT`/`AFTER DELETE` on
+`movimientos_stock`:
 
-## Migraciones
+- `entrada` adds `cantidad` to `productos.stock`;
+- `salida` subtracts it and raises `stock insuficiente…` when the result would be
+  negative;
+- a row lock on `productos` serializes concurrent movements;
+- `UPDATE` is rejected by `012` before it can reach this function.
 
-| Archivo                                 | Descripción                                                |
-| --------------------------------------- | ---------------------------------------------------------- |
-| `001_initial.sql:1-33`                  | Tablas + FK + CHECK + índices básicos                      |
-| `002_updated_at_trigger.sql:1-33`       | `set_updated_at()` + trigger productos                     |
-| `003_industrial_bom_seed.sql:1-29`      | 6 productos industriales (WHERE NOT EXISTS)                |
-| `004_updated_at_ordenes_stock.sql:1-32` | `updated_at` en ordenes/stock + triggers                   |
-| `005_stock_invariant.sql:1-56`          | Invariante stock                                           |
-| `006_trigram_search.sql:1-32`           | `pg_trgm`, GIN, índices precio/stock/estado, unique nombre |
-| `007_additional_bom_seed.sql:1-29`      | 8 productos más (WHERE NOT EXISTS)                         |
-| `run.js:11-65`                          | `pg_advisory_lock`, `schema_migrations`, transactional     |
+The application maps the trigger exception to `409 STOCK_CONFLICT`.
 
-Ejecución: `migrations/run.js` → `docker compose` init `migrations` (`service_completed_successfully`) y `terraform/modules/compute/main.tf:165-177` `dependsOn SUCCESS`.
+### Opening balances (`013`)
 
-## Seeds
+Products created before the invariant existed (the demo seeds) had stock without
+a ledger row. `013` creates the missing opening `entrada`, restores the target
+balance, and publishes the corresponding `stock.actualizado` outbox event. New
+products go through `POST /productos`, which does the same in its transaction.
 
-- `003` + `007` = 14 productos industriales (motores, PLCs, sensores, etc.)
-- Idempotente via `WHERE NOT EXISTS (SELECT 1 FROM productos WHERE nombre = ...)`
-- Si `idx_productos_nombre_unique` existe, se puede usar `ON CONFLICT (nombre) DO NOTHING` (006)
-
-## Parámetros RDS (Fase 5.8)
-
-- `terraform/modules/database/main.tf:54-75` → `aws_db_parameter_group postgres15` con `log_min_duration_statement=1000`, `pg_stat_statements`
-- `storage_type = gp3` (vs gp2), `storage_encrypted = true`
-- `backup_retention_period = var.environment == "prod" ? 7 : 1` (antes 0), `multi_az = prod ? true : false`, `deletion_protection = prod`, `performance_insights_retention 7d por defecto`; retención >7d requiere CMK explícita (`performance_insights_kms_key_id`)
-
-## Queries típicas
+The reconciliation query is enforced by `scripts/check-stock-ledger.js` and by
+CI after migrations:
 
 ```sql
--- Búsqueda trigram
-SELECT * FROM productos WHERE nombre ILIKE '%motor%' OR similarity(nombre, 'motor') > 0.3 ORDER BY similarity DESC;
-
--- Stock actual (ya denormalizado en productos.stock, pero verificable)
-SELECT p.id, p.nombre, p.stock, COALESCE(SUM(CASE WHEN m.tipo='entrada' THEN m.cantidad ELSE -m.cantidad END),0) as calc
-FROM productos p LEFT JOIN movimientos_stock m ON m.producto_id=p.id GROUP BY p.id;
-
--- Ordenes pendientes por producto
-SELECT producto_id, COUNT(*) FROM ordenes WHERE estado='pendiente' GROUP BY producto_id;
+SELECT p.id, p.nombre, p.stock,
+       COALESCE(SUM(CASE WHEN m.tipo = 'entrada' THEN m.cantidad ELSE -m.cantidad END), 0) AS ledger
+FROM productos p
+LEFT JOIN movimientos_stock m ON m.producto_id = p.id
+GROUP BY p.id, p.nombre, p.stock
+HAVING p.stock <> COALESCE(SUM(CASE WHEN m.tipo = 'entrada' THEN m.cantidad ELSE -m.cantidad END), 0);
 ```
 
-## Verificación local
+## Migrations
+
+| File                               | Description                                                        |
+| ---------------------------------- | ------------------------------------------------------------------ |
+| `001_initial.sql`                  | Core tables, FKs, CHECKs and basic indexes                         |
+| `002_updated_at_trigger.sql`       | `set_updated_at()` + products trigger                              |
+| `003_industrial_bom_seed.sql`      | Demo catalog seed (remove for a real deployment)                   |
+| `004_updated_at_ordenes_stock.sql` | `updated_at` + triggers on orders/stock                            |
+| `005_stock_invariant.sql`          | Stock ledger trigger                                               |
+| `006_trigram_search.sql`           | `pg_trgm`, GIN, price/stock/state indexes, conditional unique name |
+| `007_additional_bom_seed.sql`      | Additional demo catalog rows                                       |
+| `008_outbox_inbox.sql`             | Transactional outbox/inbox                                         |
+| `009_idempotency_keys.sql`         | Idempotency table and unique key                                   |
+| `010_pagination_indexes.sql`       | Composite `(created_at, id)` indexes                               |
+| `011_audit_log.sql`                | Audit trail                                                        |
+| `012_stock_append_only.sql`        | Reject `UPDATE movimientos_stock`                                  |
+| `013_opening_stock_ledger.sql`     | Backfill opening balances + events                                 |
+| `014_idempotency_principal.sql`    | Principal-scoped keys, leases                                      |
+| `015_outbox_dead_letter.sql`       | Terminal `dead_at` state                                           |
+
+`migrations/run.js` is the only supported runner. It sets a connect timeout,
+retries connection and advisory lock acquisition, pins `search_path`, applies
+each file in a transaction, and records the checksum. It is not a full migration
+platform: there are no down migrations and destructive DDL needs an
+expand/contract plan.
+
+## Seeds and test data
+
+`003` and `007` run in every environment because they are ordinary migrations.
+Remove them for a real deployment, or replace them with your own reference data;
+do not put environment-specific or customer data in schema migrations. Tests
+seed products through `@erp/test-helpers`, which writes the opening movement
+instead of assigning `productos.stock` directly.
+
+## Known gaps
+
+- No `tenant_id` columns or row-level security. A tenant-scoped JWT currently
+  sees every row; multi-tenancy is future work.
+- No order line items or unit-price snapshot; one product per order.
+- `audit_log`, `outbox_events` and `inbox_events` have no retention/partitioning.
+- All containers share the RDS master credential; a runtime role with narrower
+  grants (and an append-only audit table) is future work.
+
+## Local verification
 
 ```bash
-docker compose up -d postgres
-DATABASE_URL=postgresql://erpadmin:test_password@localhost:5432/erpdb node migrations/run.js
-psql $DATABASE_URL -c "SELECT version FROM schema_migrations ORDER BY version;"
-psql $DATABASE_URL -c "\d productos" | grep trigram
+docker compose up -d --wait postgres
+DATABASE_URL=postgresql://erpadmin:test_password@localhost:5432/erpdb \
+  node migrations/run.js
+DATABASE_URL=postgresql://erpadmin:test_password@localhost:5432/erpdb \
+  node scripts/check-stock-ledger.js
 ```

@@ -1,15 +1,14 @@
 openapi: 3.1.0
 info:
-  title: ERP Pipeline API
+  title: Cloud-native reference API
   description: |
-    Microservices ERP (productos, ordenes, stock) behind NGINX sidecar (ECS) and compose.
-    Base URL via NGINX: http://localhost:80
-    Legacy compat: /api/productos, versioned: /api/v1/productos (both proxied to same service router).
+    Products, orders and stock services behind the NGINX edge (compose and ECS).
+    Base URL through the edge: http://localhost:80.
+    Compatibility aliases: /api/productos, versioned: /api/v1/productos.
     See docs/api.md and nginx/nginx.conf.
   version: 1.0.0
   contact:
-    name: ERP Pipeline
-    url: https://github.com/Francisco-cor/Pipeline_CI-CD_IaC
+    name: Project maintainers
   license:
     name: MIT
 servers:
@@ -352,6 +351,99 @@ paths:
         '200': { $ref: '#/components/responses/HealthOk' }
         '500': { $ref: '#/components/responses/HealthFail' }
 
+  /api/v1/productos/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [productos]
+      summary: Get one producto (cached)
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/Producto' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [productos]
+      summary: Update nombre/precio (never stock)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProductoUpdate' }
+      responses:
+        '200':
+          description: updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/Producto' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [productos]
+      summary: Delete a producto (admin)
+      responses:
+        '204': { description: deleted }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/v1/ordenes/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [ordenes]
+      summary: Get one orden, optionally with its producto
+      parameters:
+        - name: include
+          in: query
+          required: false
+          schema: { type: string, enum: [producto, product, 'true'] }
+          description: Embed the producto. A circuit-breaker/DB fallback may return producto=null with a warning.
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrdenBff' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/v1/bff/ordenes/{id}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+    get:
+      tags: [ordenes]
+      summary: Gateway BFF aggregation (orden + producto)
+      description: Aggregates through two circuit breakers; returns 503 UPSTREAM_UNAVAILABLE when the orders service is unreachable.
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrdenBff' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
 components:
   securitySchemes:
     bearerAuth:
@@ -366,6 +458,12 @@ components:
         (diagnostics are disabled at the edge in prod).
 
   parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { type: integer, minimum: 1 }
+      description: Positive integer identifier.
     Page:
       name: page
       in: query
@@ -414,6 +512,12 @@ components:
           description: >-
             Initial balance. It is recorded as an opening `entrada` movement;
             updates must go through POST /stock, never through PUT /productos.
+    ProductoUpdate:
+      type: object
+      required: [nombre, precio]
+      properties:
+        nombre: { type: string, minLength: 1, maxLength: 255 }
+        precio: { type: number, minimum: 0, maximum: 99999999.99 }
     PaginatedProductos:
       type: object
       properties:
@@ -454,6 +558,16 @@ components:
         page: { type: integer }
         limit: { type: integer }
 
+    OrdenBff:
+      type: object
+      properties:
+        data: { $ref: '#/components/schemas/Orden' }
+        producto:
+          oneOf:
+            - $ref: '#/components/schemas/Producto'
+            - type: 'null'
+        warning: { type: string }
+        _bff: { type: string }
     Stock:
       type: object
       properties:
@@ -507,6 +621,16 @@ components:
           schema: { $ref: '#/components/schemas/Error' }
     NotFound:
       description: not found
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Conflict:
+      description: resource conflict (unique/FK constraint or stock invariant)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    ServiceUnavailable:
+      description: an upstream dependency is unavailable; retry with the same request id
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
