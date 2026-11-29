@@ -37,8 +37,9 @@ function createHealthRouter(opts = {}) {
       try {
         // eslint-disable-next-line no-await-in-loop
         const result = await dependency.check();
-        checks[dependency.name] = result === false ? 'unavailable' : 'ok';
-        if (result === false) {
+        const healthy = result !== false && !(result && result.ok === false);
+        checks[dependency.name] = healthy ? 'ok' : 'unavailable';
+        if (!healthy) {
           return { ok: false, checks, latency_ms: Date.now() - start };
         }
       } catch (err) {
@@ -66,7 +67,7 @@ function createHealthRouter(opts = {}) {
         checks: result.checks,
         requestId: req.id,
       });
-      return res.status(500).json({
+      return res.status(503).json({
         status: 'error',
         service,
         db: result.checks.db,

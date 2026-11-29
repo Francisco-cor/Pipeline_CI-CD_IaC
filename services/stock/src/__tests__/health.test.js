@@ -26,21 +26,21 @@ describe('GET /health', () => {
     expect(res.body.db).toBe('connected');
   });
 
-  it('returns 500 when the database is unavailable', async () => {
+  it('returns 503 when the database is unavailable', async () => {
     const query = jest.spyOn(pool, 'query').mockRejectedValueOnce(new Error('db unavailable'));
     const res = await request(app).get('/health');
     query.mockRestore();
-    expect(res.status).toBe(500);
+    expect(res.status).toBe(503);
     expect(res.body.db).toBe('disconnected');
   });
 });
 
 describe('GET /health/ready and /health/details', () => {
-  it('returns 500 for readiness when the database is unavailable', async () => {
+  it('returns 503 for readiness when the database is unavailable', async () => {
     const query = jest.spyOn(pool, 'query').mockRejectedValueOnce(new Error('db unavailable'));
     const res = await request(app).get('/health/ready');
     query.mockRestore();
-    expect(res.status).toBe(500);
+    expect(res.status).toBe(503);
     expect(res.body.db).toBe('disconnected');
   });
 
