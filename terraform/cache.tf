@@ -35,14 +35,6 @@ resource "aws_security_group" "redis" {
     security_groups = [module.networking.sg_app_id]
   }
 
-  egress {
-    description = "no egress"
-    from_port   = 0
-    to_port     = 0
-    protocol    = "-1"
-    cidr_blocks = ["0.0.0.0/0"]
-  }
-
   tags = {
     Name = "${var.project_name}-${var.environment}-sg-redis"
   }

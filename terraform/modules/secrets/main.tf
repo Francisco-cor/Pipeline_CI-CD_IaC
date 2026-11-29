@@ -25,7 +25,11 @@ resource "aws_ssm_parameter" "db_url" {
   description = "Full PostgreSQL DATABASE_URL connection string for the ${var.project_name} ${var.environment} environment. Injected into ECS containers as the DATABASE_URL environment variable."
   type        = "SecureString" # Standard tier is free
   key_id      = var.ssm_kms_key_id
-  value       = "postgresql://${var.rds_username}:${var.rds_password}@${var.rds_endpoint}:${var.rds_port}/${var.rds_db_name}"
+  # rds_password is generated with special characters (`%`, `[`, `]`, ...);
+  # interpolating it raw produces an unparseable URI for part of the key space.
+  # Percent-encode each userinfo/path component; the RDS password itself stays
+  # the raw value.
+  value = "postgresql://${urlencode(var.rds_username)}:${urlencode(var.rds_password)}@${var.rds_endpoint}:${var.rds_port}/${urlencode(var.rds_db_name)}"
 
   tags = {
     Name = "${var.project_name}-${var.environment}-db-url"
@@ -115,22 +119,24 @@ data "aws_iam_policy_document" "ecs_task_execution_secrets" {
     }
   }
 
-  statement {
-    sid    = "AllowKMSDecryptForSecureString"
-    effect = "Allow"
+  # Decrypt is required only for a customer-managed key. When the AWS-managed
+  # aws/ssm key is in use, SSM performs the operation on the caller's behalf and
+  # this role does not need a wildcard grant over every key in the account.
+  dynamic "statement" {
+    for_each = var.ssm_kms_key_id != null && var.ssm_kms_key_id != "" ? [1] : []
 
-    actions = [
-      "kms:Decrypt",
-    ]
+    content {
+      sid    = "AllowKMSDecryptForSecureString"
+      effect = "Allow"
 
-    resources = [
-      var.ssm_kms_key_id != null && var.ssm_kms_key_id != "" ? var.ssm_kms_key_id : "*",
-    ]
+      actions   = ["kms:Decrypt"]
+      resources = [var.ssm_kms_key_id]
 
-    condition {
-      test     = "StringEquals"
-      variable = "kms:ViaService"
-      values   = ["ssm.${data.aws_region.current.name}.amazonaws.com"]
+      condition {
+        test     = "StringEquals"
+        variable = "kms:ViaService"
+        values   = ["ssm.${data.aws_region.current.name}.amazonaws.com"]
+      }
     }
   }
 }
