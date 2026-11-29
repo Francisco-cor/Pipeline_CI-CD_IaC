@@ -1,175 +1,143 @@
-# Contributing — ERP Pipeline
+# Contributing
 
-> Gracias por querer contribuir. Este repo es un scaffold portfolio con
-> estándares production-grade. Las reglas de revisión, ownership y release están
-> en [`docs/GOVERNANCE.md`](docs/GOVERNANCE.md).
+Thanks for taking the time to contribute. This project is a reference stack:
+changes should keep it runnable for someone who has never seen it before, not
+just for the environment where it was written.
 
-## Requisitos
+## Before you start
 
-- **Node 24.15+** (`nvm use` lee `.nvmrc`, `asdf install` lee `.tool-versions`).
-- Docker Engine + Compose v2.
-- Terraform 1.9+ (solo si tocas `terraform/`).
-- AWS CLI v2 (solo si tocas infra o deploys manuales).
-- Editor con `.editorconfig` + Prettier (`.prettierrc`).
+- **Node.js 24.15+** (`.nvmrc`, `.tool-versions`).
+- **Docker Engine + Compose v2** for the integration stack.
+- **Terraform 1.7+** only if you change `terraform/`.
+- **AWS CLI v2** only for manual deploys; CI uses OIDC and no long-lived keys.
+- An editor that respects `.editorconfig` and Prettier.
 
-## Setup reproducible
+## Setup
 
 ```bash
-git clone https://github.com/Francisco-cor/Pipeline_CI-CD_IaC && cd Pipeline_CI-CD_IaC
-nvm use                 # o: asdf install
-make setup              # npm ci + .env desde .env.example + postgres healthy + migrations
-make hooks              # activa .githooks/pre-commit
+git clone <your-fork-url> microservices-stack
+cd microservices-stack
+cp .env.example .env
+make setup          # npm ci + postgres healthy + migrations
+make hooks          # enable .githooks/pre-commit
 ```
 
-`make setup` no levanta los servicios: deja la base lista para tests. Para el
-stack completo con hot-reload usá `make dev`; para el stack prod-like,
-`make prod`.
+`make setup` prepares the database; it does not start the app. Use `make dev`
+for the hot-reload stack, `make prod` for a production-like compose run, and
+`make test-unit` for the tests that do not need PostgreSQL.
 
-## Flujo local
+## Run the stack
 
 ```bash
-# Stack completo (compose + nodemon)
-make dev                # Ctrl+C para bajar
-make logs               # follow
-make down
-
-# Alternativa sin Makefile
-./scripts/dev.sh up
-
-# Frontend (dashboard estático)
-docker compose --profile frontend up --build
-open http://localhost:8080
+make dev                    # compose + nodemon (hot reload)
+make logs                   # follow logs
+make down                   # stop
+docker compose --profile frontend up --build   # optional dashboard
+bash scripts/e2e.sh         # end-to-end smoke against http://localhost:80
 ```
 
-## Verificación antes del PR
+The API is exposed through NGINX at `http://localhost:80`; direct service ports
+are `3001`–`3004`. Local auth is off by default; see `.env.example` and
+`docs/api.md` to enable it.
+
+## Verify before opening a PR
 
 ```bash
-make test-unit          # tests sin DB (shared salvo idempotency + gateway)
-make verify-full        # lint + format + compose + terraform + docs-links + tests con DB
+make verify        # lint + format + compose config + terraform + RDS CA check
+make verify-full   # verify + docs links + tests against real PostgreSQL + ledger
 ```
 
-`make verify-full` levanta `postgres`, aplica migraciones y corre toda la suite.
-Si no tenés Docker a mano, el mínimo aceptable es:
+If Docker is unavailable, the minimum is:
 
 ```bash
-make lint               # eslint --cache en todos los workspaces
-make format-check       # prettier --check
-make docs-links         # links relativos en .md tracked
+make lint
+make format-check
+make docs-links
 make test-unit
 ```
 
-Comandos sueltos, si necesitás depurar:
+## Tests
 
-```bash
-npm ci
-npm run lint -- --cache --cache-location .eslintcache
-npx prettier --check "services/*/src/**/*.js" "packages/*/src/**/*.js" "migrations/**/*.js"
+- Each workspace runs Jest with a coverage ratchet in its `package.json`.
+- `packages/shared` and `svc-gateway` run without a database; the shared
+  idempotency suite needs PostgreSQL.
+- Service suites use a real PostgreSQL instance and seed stock through the
+  ledger (`packages/test-helpers`). Tests must not write `productos.stock`
+  directly.
+- End-to-end: `docker compose -f docker-compose.yml up -d --build --wait` then
+  `bash scripts/e2e.sh`. Down with `docker compose -f docker-compose.yml down -v`.
+- If you touch `migrations/sql/*`, the migration must be idempotent, checksum
+  safe, and ordered after the highest applied migration. CI applies it twice and
+  reconciles the stock ledger.
 
-# Tests con postgres real
-docker compose up -d --wait postgres
-docker compose run --rm migrations
-DATABASE_URL=postgresql://erpadmin:test_password@localhost:5432/erpdb npm test
+## Style
 
-# e2e (stack completo)
-docker compose -f docker-compose.yml up -d --build --wait
-bash scripts/e2e.sh
-docker compose -f docker-compose.yml down -v
-```
+- Prettier for JS/JSON/Markdown/YAML; ESLint for JS.
+- One logical change per commit. Conventional Commits:
+  `type(scope): imperative summary` with `feat`, `fix`, `docs`, `ci`, `chore`,
+  `refactor`, `test`, `perf`, `build`, `style`, `revert`, `sec` or `infra`.
+- Subject in the imperative, no trailing period, header ≤ 100 characters.
+- The pre-commit hook runs Prettier, ESLint and `terraform fmt -check` on staged
+  files. A missing tool is skipped with a message; a failing installed tool
+  blocks the commit.
+- Do not add secrets, personal access tokens, account IDs, email addresses or
+  environment-specific ARNs to tracked files.
 
-## Conventional Commits
+## Branches and pull requests
 
-El release usa `semantic-release`; el mensaje del commit determina la versión.
-Formato:
-
-```
-tipo(scope): resumen en imperativo
-
-Cuerpo opcional: por qué, trade-offs, migración/rollback.
-```
-
-Tipos permitidos: `feat`, `fix`, `docs`, `ci`, `chore`, `refactor`, `test`,
-`perf`, `build`, `style`, `revert`, `infra`, `sec`. El scope es opcional
-(`feat(ordenes): ...`). El subject no termina en punto y el header no supera 100
-caracteres.
-
-Validación local:
-
-```bash
-make commitlint                      # valida HEAD
-RANGE=main..HEAD make commitlint     # valida la rama
-```
-
-El pre-commit (`.githooks/pre-commit`) corre prettier sobre `.js/.json/.md/.yml`
-staged, eslint sobre `.js` staged y `terraform fmt -check` si hay `.tf`. Si falta
-una herramienta, avisa y la saltea; si está instalada y falla, bloquea el
-commit. Instalación: `make hooks`.
-
-## Ramas y PRs
-
-- Ramas `feat/<scope>`, `fix/<scope>`, `chore/<scope>` desde `main`.
-- 1 PR = 1 scope. Si el cambio toca varias fases, dividilo.
-- El PR usa `.github/PULL_REQUEST_TEMPLATE.md` con el Definition of Done:
-  tests/cobertura, migración/rollback, dashboards/alarmas, seguridad, docs y
-  **`CI required` verde**.
-- Revisión obligatoria: ver SLA y reglas en `docs/GOVERNANCE.md`.
-- Cambios de arquitectura o trade-offs de coste/seguridad requieren un ADR en
+- Branch from `main`: `feat/<scope>`, `fix/<scope>`, `docs/<scope>`,
+  `chore/<scope>`.
+- One PR = one scope. Architecture or cost/security trade-offs need an ADR in
   `docs/adr/`.
+- Fill in the PR template, including how to reproduce the change and the
+  residual risk.
+- `CI required` is the only required check; it aggregates lint, format, tests,
+  e2e, security scans, Terraform checks and docs links.
+- Release is automated from `main` by semantic-release after a successful
+  pipeline run; do not edit `CHANGELOG.md` by hand.
 
-## Infra (Terraform)
+## Database and API changes
+
+- Schema changes: new numbered file in `migrations/sql/`; never edit an applied
+  file (the checksum gate will reject it). Use expand/contract for destructive
+  changes.
+- API changes: update `docs/openapi.yaml`, `docs/api.md`, and the examples in
+  `docs/requests.http` in the same PR.
+- Error shape: `{ "error": { "code", "message", "details?", "requestId" } }`.
+  Do not return a raw stack trace or a database error to a client.
+- Idempotency: unsafe POSTs that accept `Idempotency-Key` must stay replayable
+  and must not cache 4xx/5xx responses.
+
+## Terraform
 
 ```bash
-cp terraform/terraform.tfvars.example terraform/terraform.tfvars
-# editá github_repo y alert_email
-
-./scripts/bootstrap-backend.sh erp-pipeline dev us-east-2
-terraform -chdir=terraform init -backend-config=environments/backend-dev.hcl
-terraform -chdir=terraform plan -var-file=environments/dev.tfvars
-terraform -chdir=terraform fmt -check -recursive
+terraform -chdir=terraform fmt -recursive
+terraform -chdir=terraform init -backend=false
 terraform -chdir=terraform validate
 ```
 
-- Nunca commitear `*.tfstate` ni `*.tfvars` (están en `.gitignore`).
-- Cambios de infra → ADR si hay trade-off económico o de seguridad.
-- El pipeline corre `fmt/validate/tflint/checkov` en PRs **sin credenciales
-  AWS**; el plan remoto se pide desde el workflow confiable.
+- Never commit state, plans or `*.tfvars` with secrets.
+- A new variable needs a description, a type, a safe default (or a clear
+  required marker) and validation when a bad value would reach AWS.
+- Names and tags come from `project_name`/`environment`; avoid author-specific
+  defaults so forks are safe.
 
-## Seguridad
+## Security
 
-- No agregues secretos en código, `.env` ni logs. En AWS usá SSM
-  `SecureString` (`/erp/*`, `terraform/modules/secrets/main.tf`).
-- CI usa OIDC (`terraform/bootstrap/cicd.tf`, ADR-002). No crees IAM users con
-  keys.
-- Auth/RBAC/audit: `packages/shared/src/auth.js`,
-  `migrations/sql/011_audit_log.sql`. Diagnósticos apagados en prod
-  (`ENABLE_DIAGNOSTICS=false`).
-- Vulnerabilidades: reporte privado por GitHub Security Advisories, no issues
-  públicos. Ver [`SECURITY.md`](SECURITY.md).
-- Modelo de amenazas: [`docs/security/threat-model.md`](docs/security/threat-model.md).
-- Rotación de secretos: [`docs/security/rotation.md`](docs/security/rotation.md).
+- Report vulnerabilities privately (see [`SECURITY.md`](SECURITY.md)), never in a
+  public issue or PR.
+- Keep auth and RBAC fail closed; diagnostics disabled in production.
+- No secrets in logs. Use `DB_SSL_MODE=verify-full` for production PostgreSQL.
+- New dependencies need a reason and must pass `npm audit --omit=dev --audit-level=high`.
 
-## Tests
+## Documentation
 
-- Cada servicio: `jest --forceExit --coverage` con postgres real (service
-  container en CI) y umbral de cobertura por servicio
-  (`services/*/package.json`). Artefacto `coverage-*`.
-- `packages/shared` y `svc-gateway` no requieren DB: `make test-unit` (excluye
-  `idempotency.test.js`, que usa postgres; esa corre en `make test` y CI).
-- e2e: `docker compose -f docker-compose.yml up --build --wait` +
-  `scripts/e2e.sh`.
-- Si tocás `migrations/sql/*`, la migración debe ser idempotente
-  (`IF NOT EXISTS`, checksum en `schema_migrations`) y el job `Migrations` la
-  corre dos veces en CI.
+- English is the primary language. Spanish is kept for the translation and for
+  operational history where it adds context.
+- Relative links are checked in CI (`scripts/check-docs-links.sh`).
+- Start from [`docs/README.md`](docs/README.md); keep the docs index current.
 
-## Docs
+## Questions
 
-- Cambios de arquitectura → `docs/ARCHITECTURE.md` + ADR.
-- Cambios de API → `docs/openapi.yaml` + ejemplos en `docs/api.md`.
-- `make docs-links` valida links relativos; corre en CI como job `Docs links`.
-- `docs/interview.md`, `docs/demo.md` y `docs/screenshots/` son material de
-  portfolio, no documentación operativa.
-
-## Dudas
-
-Abrí un issue con el template correspondiente (`bug_report.yml` /
-`feature_request.yml`) o comentá en el PR. El roadmap vive en issues y ADRs, no
-en archivos gitignored.
+Open a discussion or an issue using the templates in `.github/ISSUE_TEMPLATE/`.
+For anything security-related, use the private channel in `SECURITY.md`.
