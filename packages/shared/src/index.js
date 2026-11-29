@@ -20,6 +20,7 @@ const middleware = require('./middleware');
 const outbox = require('./outbox');
 const pagination = require('./pagination');
 const queue = require('./queue');
+const tls = require('./tls');
 const tracing = require('./tracing');
 const validate = require('./validate');
 
@@ -46,6 +47,9 @@ module.exports = {
   // db
   pool,
   createPool: pool.createPool,
+  getSslConfig: tls.getSslConfig,
+  resolveSslMode: tls.resolveSslMode,
+  validateCaBundle: tls.validateBundle,
 
   // errors
   AppError: errors.AppError,
