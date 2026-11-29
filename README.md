@@ -202,7 +202,7 @@ deploy time. The ECS deployment circuit breaker rolls back unhealthy revisions.
    AWS resource. Update `package.json` names if you want your own workspace
    scope.
 2. Set `github_repo` in the bootstrap stack and configure the `AWS_ROLE_ARN`
-   repository secret.
+   (deploy) and `AWS_TERRAFORM_ROLE_ARN` (plan/teardown) repository secrets.
 3. Replace the example domain: `migrations/sql/003` and `007` contain demo
    catalog seeds. Remove them for a real deployment, or replace them with your
    own reference data. Keep schema migrations free of business data.

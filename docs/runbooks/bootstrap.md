@@ -31,13 +31,38 @@ terraform init -backend-config=../environments/backend-bootstrap-dev.hcl
 terraform plan
 terraform apply
 terraform output github_actions_role_arn
+terraform output terraform_role_arn
 
-# 3) Guardar el ARN como secreto del repo
-gh secret set AWS_ROLE_ARN --body "<arn del paso 2>"
+# 3) Guardar los ARN como secretos del repo
+gh secret set AWS_ROLE_ARN --body "<arn de github_actions_role_arn>"
+gh secret set AWS_TERRAFORM_ROLE_ARN --body "<arn de terraform_role_arn>"
 ```
 
-Después de esto, `pipeline.yml`, `terraform-plan.yml`, `teardown.yml` y el
-deploy pueden asumir el rol otra vez.
+`AWS_ROLE_ARN` es el rol de deploy (ECR/ECS). `AWS_TERRAFORM_ROLE_ARN` es el
+rol separado de plan/teardown, que solo puede leer el state y refrescar
+recursos. `terraform-plan.yml` y `teardown.yml` usan el rol de Terraform y caen
+al de deploy si el secreto nuevo no existe todavía.
+
+El trust del rol de deploy acepta `ref:refs/heads/main` (build/lint) y los
+subjects `environment:dev|staging|prod` (jobs de deploy con GitHub Environment).
+El trust del rol de Terraform acepta solo
+`environment:terraform-{dev,staging,prod}` y `environment:destroy`.
+
+### Permisos de mutación para apply/destroy
+
+El rol de Terraform **no** puede mutar infraestructura por defecto: solo lee el
+state y refresca. Para habilitar destroy (o un apply manual) hay que crear una
+policy customer-managed acotada al proyecto y pasar su ARN:
+
+```hcl
+# terraform/bootstrap/terraform.tfvars — solo si necesitás apply/destroy
+terraform_mutation_policy_arn = "arn:aws:iam::<account>:policy/erp-pipeline-terraform-mutation"
+```
+
+No adjuntes `AdministratorAccess`: el objetivo es que el rol de deploy no pueda
+borrar el stack y que el de Terraform tenga únicamente los permisos de los
+recursos de `terraform/`. Sin policy adjunta, `terraform plan` funciona y
+`terraform destroy` falla cerrado.
 
 ## Migración desde el layout viejo (el rol ya existe en AWS)
 
@@ -90,14 +115,18 @@ terraform state list
 # aws_iam_openid_connect_provider.github_actions
 # aws_iam_role.github_actions
 # aws_iam_role_policy.github_actions
+# aws_iam_role.terraform
+# aws_iam_role_policy.terraform_backend
+# aws_iam_role_policy.terraform_read
 
 terraform output github_actions_role_arn
+terraform output terraform_role_arn
 ```
 
 Y desde GitHub:
 
 ```bash
-gh secret list                      # AWS_ROLE_ARN presente
+gh secret list                      # AWS_ROLE_ARN + AWS_TERRAFORM_ROLE_ARN
 
 # Prueba de asunción de rol sin destruir nada (workflow manual, main only):
 gh workflow run terraform-plan.yml -f environment=dev
@@ -123,15 +152,17 @@ gh variable delete AUTO_CLEANUP_ENABLED
 
 ## Notas
 
-- El stack de bootstrap se aplica **una vez por cuenta AWS**; el repo solo
-  admite un `AWS_ROLE_ARN`.
+- El stack de bootstrap se aplica **una vez por cuenta AWS**. El repo usa dos
+  ARN (no credenciales): `AWS_ROLE_ARN` para deploy y
+  `AWS_TERRAFORM_ROLE_ARN` para plan/teardown.
 - No agregar el provider/rol de vuelta a `terraform/cicd.tf`: volvería a
   quedar dentro del destroy.
 - El provider, el rol y su policy tienen `lifecycle { prevent_destroy = true }`
   en `terraform/bootstrap/cicd.tf`; borrarlos requiere quitarlo a mano primero.
-- El trust OIDC acepta `ref:refs/heads/main` y los subjects
-  `environment:terraform-{dev,staging,prod}` / `environment:destroy` que GitHub
-  emite para jobs con `environment:`. Sin estos últimos, el plan confiable y el
-  teardown no pueden asumir el rol.
+- El trust de deploy acepta `ref:refs/heads/main` y
+  `environment:dev|staging|prod`. El de Terraform acepta solo
+  `environment:terraform-{dev,staging,prod}` / `environment:destroy`. Un job con
+  `environment:` no recibe el subject `ref:refs/heads/main`; omitir esos valores
+  producía el error "web identity token could not be validated".
 - El job `Terraform checks` valida `terraform/bootstrap` en cada PR sin
   backend ni credenciales.

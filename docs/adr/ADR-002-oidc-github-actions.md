@@ -39,7 +39,10 @@ permissions:
     aws-region: us-east-2
 ```
 
-`AWS_ROLE_ARN` is the only secret stored in GitHub — it is a role ARN, not a credential.
+`AWS_ROLE_ARN` is a role ARN, not a credential. Since the plan/teardown
+separation it is the first of two ARN-only secrets: `AWS_TERRAFORM_ROLE_ARN`
+belongs to the read-only-by-default Terraform role (see
+`docs/runbooks/bootstrap.md`).
 
 ---
 

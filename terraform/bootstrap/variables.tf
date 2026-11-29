@@ -39,3 +39,14 @@ variable "github_repo" {
     error_message = "github_repo must use the owner/repository format."
   }
 }
+
+variable "terraform_mutation_policy_arn" {
+  description = "Optional customer-managed IAM policy attached to the Terraform role so apply/destroy can mutate this project's resources. Leave empty while only plan is used; do not attach AdministratorAccess."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.terraform_mutation_policy_arn == "" || can(regex("^arn:aws:iam::[0-9]{12}:policy/.+", var.terraform_mutation_policy_arn))
+    error_message = "terraform_mutation_policy_arn must be empty or a customer-managed IAM policy ARN."
+  }
+}

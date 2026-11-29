@@ -77,6 +77,11 @@ data "aws_iam_policy_document" "github_actions_assume" {
       variable = "token.actions.githubusercontent.com:sub"
       values = [
         "repo:${var.github_repo}:ref:refs/heads/main",
+        # Deploy jobs declare environment: dev | staging | prod, which changes
+        # the subject from ref:refs/heads/main to environment:<name>.
+        "repo:${var.github_repo}:environment:dev",
+        "repo:${var.github_repo}:environment:staging",
+        "repo:${var.github_repo}:environment:prod",
         "repo:${var.github_repo}:environment:terraform-dev",
         "repo:${var.github_repo}:environment:terraform-staging",
         "repo:${var.github_repo}:environment:terraform-prod",
@@ -191,7 +196,8 @@ data "aws_iam_policy_document" "github_actions_permissions" {
       "s3:GetEncryptionConfiguration",
       "s3:ListBucket",
     ]
-    resources = ["arn:aws:s3:::${var.project_name}-tfstate-${var.environment}"]
+    # The same role serves plan for dev, staging and prod; scope by prefix.
+    resources = ["arn:aws:s3:::${var.project_name}-tfstate-*"]
   }
 
   statement {
@@ -202,7 +208,7 @@ data "aws_iam_policy_document" "github_actions_permissions" {
       "s3:GetObjectVersion",
       "s3:PutObject",
     ]
-    resources = ["arn:aws:s3:::${var.project_name}-tfstate-${var.environment}/terraform.tfstate"]
+    resources = ["arn:aws:s3:::${var.project_name}-tfstate-*/terraform.tfstate*"]
   }
 
   statement {
@@ -269,4 +275,177 @@ resource "aws_iam_role_policy" "github_actions" {
 output "github_actions_role_arn" {
   description = "Add this value as the AWS_ROLE_ARN secret in GitHub repository settings."
   value       = aws_iam_role.github_actions.arn
+}
+
+# -----------------------------------------------------------------------------
+# Terraform plan/apply role — separate from the deploy role.
+#
+# The plan and teardown workflows assume this role through the terraform-* and
+# destroy GitHub Environments. It reads the state bucket and refreshes
+# resources, but it cannot mutate infrastructure unless an operator attaches a
+# customer-managed policy through terraform_mutation_policy_arn. That keeps a
+# compromised plan workflow from deleting the stack while still making destroy
+# possible without granting admin to the deploy role.
+# -----------------------------------------------------------------------------
+data "aws_iam_policy_document" "terraform_assume" {
+  statement {
+    actions = ["sts:AssumeRoleWithWebIdentity"]
+
+    principals {
+      type        = "Federated"
+      identifiers = [aws_iam_openid_connect_provider.github_actions.arn]
+    }
+
+    condition {
+      test     = "StringEquals"
+      variable = "token.actions.githubusercontent.com:aud"
+      values   = ["sts.amazonaws.com"]
+    }
+
+    condition {
+      test     = "StringLike"
+      variable = "token.actions.githubusercontent.com:sub"
+      values = [
+        "repo:${var.github_repo}:environment:terraform-dev",
+        "repo:${var.github_repo}:environment:terraform-staging",
+        "repo:${var.github_repo}:environment:terraform-prod",
+        "repo:${var.github_repo}:environment:destroy",
+      ]
+    }
+  }
+}
+
+resource "aws_iam_role" "terraform" {
+  name               = "${var.project_name}-${var.environment}-terraform"
+  description        = "Trusted Terraform plan/apply/destroy via GitHub OIDC - separate from deploy"
+  assume_role_policy = data.aws_iam_policy_document.terraform_assume.json
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+data "aws_iam_policy_document" "terraform_backend" {
+  statement {
+    sid = "StateBucket"
+    actions = [
+      "s3:GetBucketVersioning",
+      "s3:GetEncryptionConfiguration",
+      "s3:ListBucket",
+    ]
+    resources = ["arn:aws:s3:::${var.project_name}-tfstate-*"]
+  }
+
+  statement {
+    sid = "StateObjects"
+    actions = [
+      "s3:DeleteObject",
+      "s3:GetObject",
+      "s3:GetObjectVersion",
+      "s3:PutObject",
+    ]
+    resources = ["arn:aws:s3:::${var.project_name}-tfstate-*/*"]
+  }
+
+  statement {
+    sid = "StateLock"
+    actions = [
+      "dynamodb:DeleteItem",
+      "dynamodb:DescribeTable",
+      "dynamodb:GetItem",
+      "dynamodb:PutItem",
+    ]
+    resources = ["arn:aws:dynamodb:${var.aws_region}:*:table/${var.project_name}-tfstate-lock"]
+  }
+}
+
+resource "aws_iam_role_policy" "terraform_backend" {
+  name   = "terraform-backend"
+  role   = aws_iam_role.terraform.id
+  policy = data.aws_iam_policy_document.terraform_backend.json
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+# Read-only APIs used by `terraform plan` to refresh state. Mutating actions are
+# deliberately absent: attach the customer-managed mutation policy for apply.
+data "aws_iam_policy_document" "terraform_read" {
+  statement {
+    sid = "PlanReadOnly"
+    actions = [
+      "acm:DescribeCertificate",
+      "acm:ListCertificates",
+      "autoscaling:Describe*",
+      "cloudformation:DescribeStacks",
+      "cloudwatch:Describe*",
+      "cloudwatch:ListTagsForResource",
+      "dynamodb:DescribeTable",
+      "dynamodb:ListTagsOfResource",
+      "ecr:DescribeRepositories",
+      "ecr:GetRepositoryPolicy",
+      "ecr:ListTagsForResource",
+      "ec2:Describe*",
+      "ecs:Describe*",
+      "ecs:List*",
+      "elasticache:Describe*",
+      "elasticache:ListTagsForResource",
+      "elasticloadbalancing:Describe*",
+      "iam:GetOpenIDConnectProvider",
+      "iam:GetPolicy",
+      "iam:GetPolicyVersion",
+      "iam:GetRole",
+      "iam:GetRolePolicy",
+      "iam:ListAttachedRolePolicies",
+      "iam:ListInstanceProfilesForRole",
+      "iam:ListRolePolicies",
+      "iam:ListRoleTags",
+      "kms:DescribeKey",
+      "kms:GetKeyPolicy",
+      "kms:ListAliases",
+      "kms:ListResourceTags",
+      "logs:Describe*",
+      "logs:ListTagsForResource",
+      "rds:Describe*",
+      "rds:ListTagsForResource",
+      "route53:ListHostedZonesByName",
+      "secretsmanager:DescribeSecret",
+      "secretsmanager:ListTagsForResource",
+      "sns:GetTopicAttributes",
+      "sns:ListSubscriptionsByTopic",
+      "sns:ListTagsForResource",
+      "sqs:GetQueueAttributes",
+      "sqs:GetQueueUrl",
+      "sqs:ListQueueTags",
+      "ssm:DescribeParameters",
+      "ssm:GetParametersByPath",
+      "servicediscovery:Get*",
+      "servicediscovery:List*",
+      "wafv2:Get*",
+      "wafv2:List*",
+    ]
+    resources = ["*"]
+  }
+}
+
+resource "aws_iam_role_policy" "terraform_read" {
+  name   = "terraform-plan-readonly"
+  role   = aws_iam_role.terraform.id
+  policy = data.aws_iam_policy_document.terraform_read.json
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "aws_iam_role_policy_attachment" "terraform_mutation" {
+  count      = var.terraform_mutation_policy_arn == "" ? 0 : 1
+  role       = aws_iam_role.terraform.name
+  policy_arn = var.terraform_mutation_policy_arn
+}
+
+output "terraform_role_arn" {
+  description = "Add this value as AWS_TERRAFORM_ROLE_ARN for the trusted plan and teardown workflows."
+  value       = aws_iam_role.terraform.arn
 }
