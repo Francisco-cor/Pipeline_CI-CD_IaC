@@ -1,54 +1,90 @@
-# Local Dev — Fase 2
+# Local development
 
-> Stack local con `docker compose` + hot-reload + monorepo shared kernel.
+Run the whole stack with Docker Compose. No AWS account is required.
 
-## Requisitos
+## Prerequisites
 
-- Node 24.15+ (`.nvmrc:1`, `.tool-versions:1`)
-- Docker Engine + compose v2
-- `npm install` en root (workspaces)
+- Node.js 24.15+ (`.nvmrc`, `.tool-versions`).
+- Docker Engine with Compose v2.
+- `make` (optional; every target has a script/command equivalent).
 
-## Estructura compose
-
-- `docker-compose.yml` — base prod-like: `postgres:15-alpine` (health `pg_isready`), `migrations` (init, `service_completed_successfully`), `productos:3001`, `ordenes:3002`, `stock:3003`, `gateway:3004`, `nginx:80` (usa `nginx.local.conf` con DNS de Compose vs ECS `127.0.0.1`).
-- `docker-compose.override.yml:12-62` — dev: monta `services/*/src` + `packages/shared/src` en `/app/services/*/src` y `/app/packages/shared/src`, cambia `command: npm run dev` (nodemon), preserva `node_modules` en volumen anónimo.
-
-## Flujo
+## First run
 
 ```bash
 cp .env.example .env
-npm install
-make dev          # o ./scripts/dev.sh up
-# editar services/productos/src/routes/productos.js -> nodemon recarga
-curl http://localhost:80/api/productos | jq
-make logs         # sigue todos
-make down
+make setup       # npm ci + postgres healthy + migrations
+make dev         # compose with hot reload
 ```
 
-## Shared kernel
+`make setup` installs the workspace, starts only PostgreSQL and applies the
+migrations. `make dev` builds the services with `INSTALL_DEV=true` (so nodemon
+and jest are present), mounts `services/*/src` and `packages/shared/src`, and
+runs `npm run dev`. There is no `node_modules` volume: the rebuilt image is the
+source of truth, so a stale volume cannot hide dev dependencies.
 
-- `packages/shared/src/logger.js:1` y `db.js:1` unifican 3 duplicados.
-- Servicios hacen `require('@erp/shared')` vía re-export en `services/*/src/logger.js:5` y `db.js:3`.
-- Dockerfile servicios usa root context (`docker-compose.yml:43-45` `context: . dockerfile: services/.../Dockerfile`) y copia `packages/shared` + `package.json` workspaces, luego `npm ci` en `/app`.
+```bash
+make logs        # follow all logs
+make down        # stop
+make nuke        # stop and delete the postgres volume
+```
 
-## Makefile vs scripts/dev.sh
+The API is at `http://localhost:80` through NGINX. Direct ports are `3001`–
+`3004`. The optional dashboard is `http://localhost:8080`:
 
-- `Makefile:1` — `make setup|hooks|dev|prod|down|logs|ps|nuke|lint|format|test-unit|verify|verify-full`
-- `scripts/dev.sh:1` — wrapper bash equivalente para quien no usa make.
-- `.githooks/pre-commit:1` — prettier/eslint/terraform fmt sobre staged (`make hooks`).
+```bash
+docker compose --profile frontend up -d --build
+```
 
-## Volumes
+## Compose layout
 
-- `pgdata` — persistente postgres; `make nuke` borra.
-- `productos_node_modules` etc. — evita pisar `node_modules` del container con host.
+- `docker-compose.yml` is the production-like base: PostgreSQL, the migrations
+  init container (`service_completed_successfully`), the four services, NGINX
+  and Redis. It does not publish Redis to the host.
+- `docker-compose.override.yml` is applied automatically by `make dev`: source
+  mounts, `npm run dev`, `INSTALL_DEV=true`, development environment.
+- `make prod` (or `docker compose -f docker-compose.yml up --build`) runs
+  without the override and therefore without hot reload.
+
+PostgreSQL publishes `5432` so integration tests and `make test` can connect to
+`localhost`. Override `POSTGRES_PORT` if it collides with a local database.
+Redis is internal-only (`redis://redis:6379`); the app also has an in-memory
+fallback when `REDIS_URL` is empty.
+
+## Hot reload
+
+Edit `services/*/src/**` or `packages/shared/src/**`; nodemon restarts the
+affected service. The shared source is bind-mounted read-only, so a file created
+by a tool must be readable by uid 1001 inside the container (normal `0644`).
+If a service starts with `nodemon: not found`, rebuild without an old image
+cache: `docker compose build --no-cache productos`.
+
+## Services and data
+
+- `@erp/shared` is linked by the root workspace; services import it by name.
+- `POST /productos` writes opening stock as a ledger movement. Tests use
+  `packages/test-helpers`, which does the same.
+- The demo seeds from migrations 003/007 are for local exploration. Remove them
+  before a real deployment.
+- `scripts/e2e.sh` expects the base stack (no override) at `http://localhost:80`
+  and creates uniquely named data, so it is safe to re-run.
+
+## Verify
+
+```bash
+make test-unit    # shared (except DB idempotency) + gateway, no DB
+make test         # all workspaces against local postgres
+make verify       # lint, format, compose config, terraform validate, RDS CA check
+make verify-full  # verify + docs links + tests + stock-ledger reconciliation
+```
 
 ## Troubleshooting
 
-Ver tabla en `README.md:160-175` (Quick Start).
-
-## Verificación
-
-```bash
-docker compose config -q && echo "compose ok"
-npm run lint && npx prettier --check "services/*/src/**/*.js" "packages/*/src/**/*.js"
-```
+| Symptom                                   | Likely cause                               | Fix                                                                          |
+| ----------------------------------------- | ------------------------------------------ | ---------------------------------------------------------------------------- |
+| `migrations` exits 1                      | `DATABASE_URL` wrong or postgres unhealthy | `docker compose logs postgres migrations`                                    |
+| service health 500/503 `db: disconnected` | wrong host/port or DB not ready            | inside compose use `postgres:5432`, not `localhost`                          |
+| nginx 502 after a rebuild                 | stale upstream DNS                         | the local config re-resolves every 10s; recreate `nginx`                     |
+| `nodemon: not found`                      | image built without dev deps               | `docker compose build --no-cache productos` (or all services)                |
+| host port already allocated               | another postgres/redis/nginx               | set `POSTGRES_PORT`, `NGINX_PORT`, `FRONTEND_PORT` or stop the other process |
+| `EACCES` on a mounted source file         | file mode too restrictive                  | `chmod 644 <file>`                                                           |
+| `require('@erp/shared')` not found        | workspace not installed                    | `npm ci` at the repo root                                                    |

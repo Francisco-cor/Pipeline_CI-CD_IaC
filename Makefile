@@ -142,7 +142,7 @@ verify: lint format-check
 	docker compose config -q && echo "compose config: ok"
 	terraform -chdir=terraform fmt -check -recursive && echo "terraform fmt: ok" || (echo "terraform fmt: run 'make tf-fmt'" && exit 1)
 	terraform -chdir=terraform init -backend=false -input=false >/dev/null && terraform -chdir=terraform validate -no-color && echo "terraform validate: ok"
-	@echo "verify: ok — lint + format + compose + tf fmt/validate (Fase 7) — for full env check: make tf-plan-dev tf-plan-prod"
+	@echo "verify: ok — lint + format + compose + terraform + RDS CA; for the full env check run make verify-full"
 
 # Verify completo: lo anterior + links de docs + tests contra postgres real.
 # Levanta postgres (solo ese servicio), aplica migraciones y corre la suite con
