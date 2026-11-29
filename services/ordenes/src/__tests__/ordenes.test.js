@@ -3,6 +3,9 @@
 const { productoFactory, ordenFactory, seedProducto } = require('@erp/test-helpers');
 const request = require('supertest');
 
+// Keep this suite on the DB path; http-bff.test.js owns the HTTP breaker path.
+delete process.env.PRODUCTOS_URL;
+
 const pool = require('../db');
 const app = require('../index');
 

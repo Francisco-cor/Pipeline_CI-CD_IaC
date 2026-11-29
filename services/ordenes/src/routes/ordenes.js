@@ -277,20 +277,38 @@ router.get('/:id', authenticate, requireRole(...ROLE_READERS), async (req, res, 
           _bff: 'orden+producto aggregated (db fallback)',
         });
       } catch (bffErr) {
-        // Si circuit OPEN o fetch fails, degradar sin producto pero no 500
+        // Circuit-open/HTTP failure: degrade to the local read, matching the
+        // existence check above. Returning null here made the endpoint
+        // inconsistent and lost the product whenever the breaker was open.
         const logger = require('../logger');
         logger.warn('bff_include_producto_failed', {
           orden_id: id,
           producto_id: orden.producto_id,
-          error: bffErr.message,
+          error: String(bffErr.message || bffErr),
           state: breaker.getState(),
         });
-        return res.json({
-          data: orden,
-          producto: null,
-          warning: 'producto fetch failed, circuit fallback',
-          _bff: 'degraded',
-        });
+        try {
+          const { rows: prodRows } = await pool.query('SELECT * FROM productos WHERE id = $1', [
+            orden.producto_id,
+          ]);
+          return res.json({
+            data: orden,
+            producto: prodRows[0] || null,
+            warning: 'producto fetch failed, database fallback',
+            _bff: 'orden+producto aggregated (db fallback)',
+          });
+        } catch (dbErr) {
+          logger.warn('bff_include_producto_db_fallback_failed', {
+            orden_id: id,
+            error: String(dbErr.message || dbErr),
+          });
+          return res.json({
+            data: orden,
+            producto: null,
+            warning: 'producto fetch failed, circuit fallback',
+            _bff: 'degraded',
+          });
+        }
       }
     }
 

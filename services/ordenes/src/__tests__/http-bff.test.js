@@ -82,7 +82,7 @@ describe('HTTP product integration and BFF fallback', () => {
     expect(res.body.warning).toContain('not found');
   });
 
-  it('falls back to DB for HTTP errors and degrades BFF on a failed lookup', async () => {
+  it('falls back to DB for HTTP errors and keeps the producto aggregation', async () => {
     global.fetch = jest.fn().mockRejectedValue(new TypeError('fetch failed'));
     const created = await request(app)
       .post('/ordenes')
@@ -91,7 +91,8 @@ describe('HTTP product integration and BFF fallback', () => {
 
     const degraded = await request(app).get(`/ordenes/${ordenId}?include=producto`);
     expect(degraded.status).toBe(200);
-    expect(degraded.body._bff).toBe('degraded');
-    expect(degraded.body.warning).toContain('fetch failed');
+    expect(degraded.body._bff).toContain('db fallback');
+    expect(degraded.body.producto.id).toBe(productoId);
+    expect(degraded.body.warning).toContain('database fallback');
   });
 });
