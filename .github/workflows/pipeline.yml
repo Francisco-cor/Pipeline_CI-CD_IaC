@@ -1309,11 +1309,17 @@ jobs:
           migrations=$(echo "$NEEDS" | jq -r '.changes.outputs.migrations')
           terraform=$(echo "$NEEDS" | jq -r '.changes.outputs.terraform')
 
-          [ "$code" = "true" ] && require_success test "code changed"
-          [ "$code" = "true" ] && require_success audit "code changed"
-          [ "$code" = "true" ] && require_success trivy-fs "code changed"
-          [ "$e2e" = "true" ] && require_success e2e "the runtime surface changed"
-          [ "$terraform" = "true" ] && require_success terraform "terraform changed"
+          if [ "$code" = "true" ]; then
+            require_success test "code changed"
+            require_success audit "code changed"
+            require_success trivy-fs "code changed"
+          fi
+          if [ "$e2e" = "true" ]; then
+            require_success e2e "the runtime surface changed"
+          fi
+          if [ "$terraform" = "true" ]; then
+            require_success terraform "terraform changed"
+          fi
           if [ "$EVENT" = "pull_request" ] && [ "$migrations" = "true" ]; then
             require_success migrations "migrations changed"
             require_success migrations-build "migrations changed"
