@@ -1,4 +1,6 @@
-FROM node:24-alpine AS deps
+# SPDX-License-Identifier: MIT
+ARG NODE_IMAGE=node:24-alpine
+FROM ${NODE_IMAGE} AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY packages/shared/package.json ./packages/shared/package.json
@@ -11,7 +13,7 @@ COPY packages/shared/src ./packages/shared/src
 COPY services/gateway/src ./services/gateway/src
 RUN npm ci --omit=dev --ignore-scripts
 
-FROM node:24-alpine AS runtime
+FROM ${NODE_IMAGE} AS runtime
 WORKDIR /app
 RUN addgroup -g 1001 -S nodejs && adduser -S nodejs -u 1001
 COPY --from=deps --chown=nodejs:nodejs /app/node_modules ./node_modules

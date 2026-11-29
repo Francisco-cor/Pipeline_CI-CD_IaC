@@ -1,4 +1,6 @@
-FROM nginx:1.25-alpine
+# SPDX-License-Identifier: MIT
+ARG NGINX_IMAGE=nginx:1.27-alpine
+FROM ${NGINX_IMAGE}
 
 # Remove default nginx config
 RUN rm /etc/nginx/conf.d/default.conf
