@@ -57,7 +57,7 @@ Todos los cambios notables. `Unreleased` es `main` post-último tag.
 
 ---
 
-## [1.11.0] — 2026-09-02 — Fase 11 polish (portfolio)
+## [1.11.0] — 2026-09-02 — delivery polish
 
 ### Added
 
@@ -71,7 +71,7 @@ Todos los cambios notables. `Unreleased` es `main` post-último tag.
 
 ### Changed
 
-- `README.md:3` badges + `README.md:190` Demo & Portfolio section Fase 11 links
+- `README.md:3` badges + `README.md:190` Demo section links
 - `docs/ARCHITECTURE.md:42` layout frontend/gateway + roadmap 1-11 + runbooks Fase 11
 - `nginx/nginx.conf:22` + `nginx.local.conf:22` upstream `gateway` + BFF location
 - `docker-compose.yml:149` gateway/frontend profiles
