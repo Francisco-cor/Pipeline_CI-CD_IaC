@@ -1,6 +1,7 @@
 'use strict';
 
 const {
+  AppError,
   CircuitBreaker,
   ROLE_READERS,
   assertAuthConfig,
@@ -142,7 +143,24 @@ app.get('/bff/ordenes/:id', authenticate, requireRole(...ROLE_READERS), async (r
       _bff: 'gateway aggregated',
     });
   } catch (err) {
-    next(err);
+    // Circuit-open and timeout failures are dependency outages, not gateway
+    // bugs. Preserve the requestId and return a retryable status.
+    if (
+      err.code === 'CIRCUIT_OPEN' ||
+      err.name === 'AbortError' ||
+      err.name === 'TypeError' ||
+      String(err.message || '').includes('ordenes HTTP')
+    ) {
+      return next(
+        new AppError(
+          503,
+          'UPSTREAM_UNAVAILABLE',
+          'orders service is temporarily unavailable; retry with the same request id',
+          { upstream: 'ordenes', requestId: req.id }
+        )
+      );
+    }
+    return next(err);
   }
 });
 
