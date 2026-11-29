@@ -229,6 +229,31 @@ describe('Productos API — stock as a ledger', () => {
     expect(await ledgerFor(created.body.data.id)).toBe(0);
   });
 
+  it('publishes stock.actualizado for the opening movement', async () => {
+    const created = await request(app)
+      .post('/productos')
+      .send({ nombre: uniqueName('OpeningEvent'), precio: 10, stock: 6 });
+    expect(created.status).toBe(201);
+
+    const { rows: movements } = await pool.query(
+      'SELECT id FROM movimientos_stock WHERE producto_id = $1',
+      [created.body.data.id]
+    );
+    expect(movements).toHaveLength(1);
+
+    const { rows: events } = await pool.query(
+      `SELECT event_type, aggregate_id FROM outbox_events
+        WHERE aggregate_type = 'movimiento_stock' AND aggregate_id = $1`,
+      [movements[0].id]
+    );
+    expect(events).toEqual([
+      expect.objectContaining({
+        event_type: 'stock.actualizado',
+        aggregate_id: String(movements[0].id),
+      }),
+    ]);
+  });
+
   it('PUT never changes stock, even when the body includes stock', async () => {
     const created = await request(app)
       .post('/productos')

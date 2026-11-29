@@ -1,6 +1,6 @@
 'use strict';
 
-const { productoFactory, ordenFactory } = require('@erp/test-helpers');
+const { productoFactory, ordenFactory, seedProducto } = require('@erp/test-helpers');
 const request = require('supertest');
 
 const pool = require('../db');
@@ -12,11 +12,8 @@ const PRECIO = 10;
 beforeAll(async () => {
   // Ensure at least one producto exists for FK
   const p = productoFactory({ stock: 1000, precio: PRECIO });
-  const { rows } = await pool.query(
-    'INSERT INTO productos (nombre, precio, stock) VALUES ($1, $2, $3) RETURNING id',
-    [p.nombre, p.precio, p.stock]
-  );
-  productoId = rows[0].id;
+  const producto = await seedProducto(pool, p);
+  productoId = producto.id;
 });
 
 afterAll(async () => {
@@ -80,11 +77,12 @@ describe('Ordenes API — CRUD + validation', () => {
 
   describe('POST /ordenes — server-side total and stock reservation', () => {
     async function createProducto(stock, precio = PRECIO) {
-      const { rows } = await pool.query(
-        'INSERT INTO productos (nombre, precio, stock) VALUES ($1, $2, $3) RETURNING id',
-        [`order-test-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, precio, stock]
-      );
-      return rows[0].id;
+      const producto = await seedProducto(pool, {
+        nombre: `order-test-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        precio,
+        stock,
+      });
+      return producto.id;
     }
 
     async function stockOf(id) {
@@ -124,7 +122,7 @@ describe('Ordenes API — CRUD + validation', () => {
       );
       expect(orders.rows[0].n).toBe(0);
       const movements = await pool.query(
-        'SELECT COUNT(*)::int AS n FROM movimientos_stock WHERE producto_id = $1',
+        "SELECT COUNT(*)::int AS n FROM movimientos_stock WHERE producto_id = $1 AND tipo = 'salida'",
         [id]
       );
       expect(movements.rows[0].n).toBe(0);
@@ -140,7 +138,7 @@ describe('Ordenes API — CRUD + validation', () => {
       expect(await stockOf(id)).toBe(7);
 
       const movements = await pool.query(
-        'SELECT cantidad, tipo FROM movimientos_stock WHERE producto_id = $1',
+        "SELECT cantidad, tipo FROM movimientos_stock WHERE producto_id = $1 AND tipo = 'salida'",
         [id]
       );
       expect(movements.rows).toEqual([{ cantidad: 3, tipo: 'salida' }]);
@@ -163,11 +161,12 @@ describe('Ordenes API — CRUD + validation', () => {
 
   describe('POST /ordenes — Idempotency-Key', () => {
     async function createProducto(stock) {
-      const { rows } = await pool.query(
-        'INSERT INTO productos (nombre, precio, stock) VALUES ($1, $2, $3) RETURNING id',
-        [`idem-order-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, PRECIO, stock]
-      );
-      return rows[0].id;
+      const producto = await seedProducto(pool, {
+        nombre: `idem-order-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        precio: PRECIO,
+        stock,
+      });
+      return producto.id;
     }
 
     it('replays the original response for a sequential duplicate', async () => {
@@ -189,7 +188,7 @@ describe('Ordenes API — CRUD + validation', () => {
       );
       expect(orders.rows[0].n).toBe(1);
       const movements = await pool.query(
-        'SELECT COUNT(*)::int AS n FROM movimientos_stock WHERE producto_id = $1',
+        "SELECT COUNT(*)::int AS n FROM movimientos_stock WHERE producto_id = $1 AND tipo = 'salida'",
         [id]
       );
       expect(movements.rows[0].n).toBe(1);

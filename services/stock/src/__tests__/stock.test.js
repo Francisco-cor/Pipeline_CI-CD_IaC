@@ -1,6 +1,6 @@
 'use strict';
 
-const { stockFactory, productoFactory } = require('@erp/test-helpers');
+const { stockFactory, productoFactory, seedProducto } = require('@erp/test-helpers');
 const request = require('supertest');
 
 const pool = require('../db');
@@ -10,11 +10,8 @@ let productoId;
 
 beforeAll(async () => {
   const p = productoFactory({ stock: 100 });
-  const { rows } = await pool.query(
-    'INSERT INTO productos (nombre, precio, stock) VALUES ($1, $2, $3) RETURNING id',
-    [p.nombre, p.precio, p.stock]
-  );
-  productoId = rows[0].id;
+  const seeded = await seedProducto(pool, p);
+  productoId = seeded.id;
 });
 
 afterAll(async () => {
@@ -78,11 +75,8 @@ describe('Stock API — CRUD + validation', () => {
   describe('POST /stock — Idempotency-Key', () => {
     it('applies a movement once for sequential duplicates', async () => {
       const p = productoFactory({ stock: 10 });
-      const { rows } = await pool.query(
-        'INSERT INTO productos (nombre, precio, stock) VALUES ($1, $2, $3) RETURNING id',
-        [p.nombre, p.precio, p.stock]
-      );
-      const id = rows[0].id;
+      const seeded = await seedProducto(pool, p);
+      const id = seeded.id;
       const key = `stock-seq-${Date.now()}`;
       const body = { producto_id: id, cantidad: 2, tipo: 'salida' };
 
@@ -99,7 +93,7 @@ describe('Stock API — CRUD + validation', () => {
       ]);
       expect(stockRows[0].stock).toBe(8);
       const { rows: movementRows } = await pool.query(
-        'SELECT COUNT(*)::int AS n FROM movimientos_stock WHERE producto_id = $1',
+        "SELECT COUNT(*)::int AS n FROM movimientos_stock WHERE producto_id = $1 AND tipo = 'salida'",
         [id]
       );
       expect(movementRows[0].n).toBe(1);
@@ -167,11 +161,8 @@ describe('Stock API — conflict and diagnostics', () => {
 
   beforeAll(async () => {
     const p = productoFactory({ nombre: `LOW-STOCK-${Date.now()}`, stock: 1 });
-    const { rows } = await pool.query(
-      'INSERT INTO productos (nombre, precio, stock) VALUES ($1, $2, $3) RETURNING id',
-      [p.nombre, p.precio, p.stock]
-    );
-    lowStockProductId = rows[0].id;
+    const seeded = await seedProducto(pool, p);
+    lowStockProductId = seeded.id;
   });
 
   it('returns 404 for a missing product', async () => {
@@ -187,6 +178,17 @@ describe('Stock API — conflict and diagnostics', () => {
       .send({ producto_id: lowStockProductId, cantidad: 2, tipo: 'salida' });
     expect(res.status).toBe(409);
     expect(res.body.error.code).toBe('STOCK_CONFLICT');
+  });
+
+  it('rejects UPDATE on movimientos_stock (append-only ledger)', async () => {
+    const created = await pool.query(
+      "INSERT INTO movimientos_stock (producto_id, cantidad, tipo) VALUES ($1, 1, 'entrada') RETURNING id",
+      [lowStockProductId]
+    );
+
+    await expect(
+      pool.query('UPDATE movimientos_stock SET cantidad = 99 WHERE id = $1', [created.rows[0].id])
+    ).rejects.toThrow(/append-only/);
   });
 
   it('exposes health details and metrics', async () => {

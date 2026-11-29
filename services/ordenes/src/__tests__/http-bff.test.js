@@ -3,7 +3,7 @@
 // This suite uses a mocked downstream fetch so CI only needs PostgreSQL.
 process.env.PRODUCTOS_URL = 'http://productos:3001';
 
-const { productoFactory } = require('@erp/test-helpers');
+const { productoFactory, seedProducto } = require('@erp/test-helpers');
 const request = require('supertest');
 
 const pool = require('../db');
@@ -14,11 +14,8 @@ let ordenId;
 
 beforeAll(async () => {
   const producto = productoFactory({ nombre: `HTTP-${Date.now()}-${Math.random()}`, stock: 1000 });
-  const productoResult = await pool.query(
-    'INSERT INTO productos (nombre, precio, stock) VALUES ($1, $2, $3) RETURNING id',
-    [producto.nombre, producto.precio, producto.stock]
-  );
-  productoId = productoResult.rows[0].id;
+  const seeded = await seedProducto(pool, producto);
+  productoId = seeded.id;
   const ordenResult = await pool.query(
     'INSERT INTO ordenes (producto_id, cantidad, total) VALUES ($1, $2, $3) RETURNING id',
     [productoId, 1, 10]

@@ -5,6 +5,7 @@ const {
   ROLE_ADMINS,
   ROLE_WRITERS,
   cache,
+  enqueueStockActualizado,
   parsePagination,
   productoCreateSchema,
   productoUpdateSchema,
@@ -120,13 +121,24 @@ router.post(
         [nombre, precio]
       );
       const producto = rows[0];
+      let openingMovement = null;
 
       if (stock > 0) {
-        await client.query(
+        const movement = await client.query(
           `INSERT INTO movimientos_stock (producto_id, cantidad, tipo)
-         VALUES ($1, $2, 'entrada')`,
+           VALUES ($1, $2, 'entrada')
+           RETURNING *`,
           [producto.id, stock]
         );
+        openingMovement = movement.rows[0];
+      }
+
+      // The opening balance is a stock write like any other: publish it in the
+      // same transaction so downstream projections do not miss the initial
+      // quantity. Without this, POST /productos was the only stock mutation
+      // that never reached the outbox.
+      if (openingMovement) {
+        await enqueueStockActualizado(client, openingMovement);
       }
 
       // Re-read so the response reflects the stock updated by the trigger.
