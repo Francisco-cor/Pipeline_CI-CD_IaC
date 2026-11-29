@@ -173,9 +173,11 @@ process, not by the database.
 
 ## 9. Pending product-security work
 
-- **Tenant row-level security:** `tenant_id` is only in JWT/audit today; tables
-  do not have a tenant column or RLS policies. A real multi-tenant isolation
-  requires schema changes plus `SET LOCAL app.tenant_id` per transaction.
+- **Multi-tenant isolation:** not supported by design. The stack is
+  single-tenant per deployment ([ADR-008](../adr/ADR-008-single-tenancy.md));
+  `tenant_id` is attribution in the JWT/audit, not an authorization boundary. A
+  real multi-tenant deployment requires tenant columns, RLS, per-transaction
+  `SET LOCAL app.tenant_id` and a superseding ADR.
 - **Automatic secret rotation:** DB/Redis/JWT rotation is manual (taint + apply).
   Planned path is Secrets Manager rotation Lambdas or an external operator.
 - **Audit retention/immutability:** `audit_log` currently lives in the primary

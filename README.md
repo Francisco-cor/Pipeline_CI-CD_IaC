@@ -111,12 +111,14 @@ make verify         # lint + format + migration lint + compose + terraform + CA 
 make verify-full    # verify + docs links + tests + stock ledger + data-model check
 ```
 
-The suite runs Jest per workspace with a coverage ratchet. `migrations` applies
-the schema and checks that `productos.stock` equals the `movimientos_stock`
-ledger; `scripts/check-data-model.js` verifies that every table and column is
+The suite runs Jest per workspace with a coverage ratchet. Integration tests
+run in a per-worker PostgreSQL schema, so parallel suites are isolated and the
+developer's `public` data is never truncated. `migrations` applies the schema
+and checks that `productos.stock` equals the `movimientos_stock` ledger;
+`scripts/check-data-model.js` verifies that every table and column is
 documented. The dashboard suite uses Playwright with axe-core (WCAG A/AA plus a
-360 px overflow check). Integration tests use a real PostgreSQL instance; CI
-additionally runs ShellCheck, yamllint, actionlint, Trivy, Checkov and TFLint.
+360 px overflow check). CI additionally runs ShellCheck, yamllint, actionlint,
+Trivy, Checkov and TFLint.
 
 ## Configuration
 
@@ -210,8 +212,9 @@ deploy time. The ECS deployment circuit breaker rolls back unhealthy revisions.
 5. Decide whether you need Redis/SQS (`enable_redis`, `enable_sqs`). Both are
    optional and disabled by default in dev.
 6. Review `docs/security/threat-model.md` and the residual risks before exposing
-   real data. The reference is deliberately a single-tenant demo; tenant
-   isolation and order line items are documented as future work.
+   real data. The reference is deliberately single-tenant per deployment
+   ([ADR-008](docs/adr/ADR-008-single-tenancy.md)); tenant isolation and order
+   line items are documented as future work.
 
 The domain vocabulary is Spanish (`productos`, `ordenes`, `movimientos_stock`)
 while the API/errors/docs are English. That is an intentional example; rename

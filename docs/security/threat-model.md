@@ -52,14 +52,14 @@ usuarios), [ADR-003](../adr/ADR-003-waf.md) (WAF), `docs/api.md` (RBAC).
 Flujo: NGINX :80 → `productos:3001`, `ordenes:3002`, `stock:3003`,
 `gateway:3004`; en ECS comparten network namespace `localhost`/`127.0.0.1`.
 
-| STRIDE                     | Amenaza                                                  | Control actual                                                                                                                                             | Riesgo residual                                                                                                  |
-| -------------------------- | -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| **S**poofing               | Llamar a un servicio interno saltando NGINX              | En ECS los puertos solo escuchan en la task (awsvpc, sin ALB directo a servicios); SG de app solo acepta el sidecar/ALB. En compose la red es interna.     | Quien comprometa la task puede hablar con `localhost:*`. Aceptado (misma unidad de confianza).                   |
-| **T**ampering              | Inyectar headers `X-Request-Id`/`X-Forwarded-For` falsos | Middleware genera `requestId` si falta; `trust proxy` configurable (`TRUST_PROXY=1`); el hop BFF reescribe `X-Forwarded-For` con `$remote_addr`.           | `TRUST_PROXY` mal configurado permitiría spoofear la IP para rate limit. Documentado en `docs/api.md`.           |
-| **R**epudiation            | Acción interna sin correlación                           | `requestId` propagado por `AsyncLocalStorage` (`logger.js`) y devuelto en `X-Request-Id`; audit incluye `request_id`.                                      | Sin tracing distribuido siempre activo (`OTEL_ENABLED` es opt-in).                                               |
-| **I**nformation disclosure | BFF agrega datos de otro recurso o filtra stack          | `GET /ordenes/:id?include=producto` valida el id y degrada con `warning` si el circuit está abierto; errores centralizados (`errors.js`) sin stack en 5xx. | El BFF no aplica autorización por recurso más allá del rol; no hay ownership por fila. Ver tenant RLS pendiente. |
-| **D**enial of service      | Un servicio lento arrastra a los demás                   | `CircuitBreaker` (`CLOSED→OPEN→HALF_OPEN`, threshold 5), `AbortController 2s`, fallback DB en ordenes, health/ready con draining.                          | El fallback DB puede aumentar carga en RDS durante una caída de productos. Aceptado y medido por alarmas.        |
-| **E**levation of privilege | Reusar el token de un servicio para llamar a otro        | Los servicios no se autentican entre sí dentro de la task; la autorización es del usuario en el borde. El gateway solo agrega lecturas.                    | Un SSRF en `PRODUCTOS_URL` podría alcanzar metadata de ECS; la URL viene de config, no del usuario.              |
+| STRIDE                     | Amenaza                                                  | Control actual                                                                                                                                             | Riesgo residual                                                                                                               |
+| -------------------------- | -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| **S**poofing               | Llamar a un servicio interno saltando NGINX              | En ECS los puertos solo escuchan en la task (awsvpc, sin ALB directo a servicios); SG de app solo acepta el sidecar/ALB. En compose la red es interna.     | Quien comprometa la task puede hablar con `localhost:*`. Aceptado (misma unidad de confianza).                                |
+| **T**ampering              | Inyectar headers `X-Request-Id`/`X-Forwarded-For` falsos | Middleware genera `requestId` si falta; `trust proxy` configurable (`TRUST_PROXY=1`); el hop BFF reescribe `X-Forwarded-For` con `$remote_addr`.           | `TRUST_PROXY` mal configurado permitiría spoofear la IP para rate limit. Documentado en `docs/api.md`.                        |
+| **R**epudiation            | Acción interna sin correlación                           | `requestId` propagado por `AsyncLocalStorage` (`logger.js`) y devuelto en `X-Request-Id`; audit incluye `request_id`.                                      | Sin tracing distribuido siempre activo (`OTEL_ENABLED` es opt-in).                                                            |
+| **I**nformation disclosure | BFF agrega datos de otro recurso o filtra stack          | `GET /ordenes/:id?include=producto` valida el id y degrada con `warning` si el circuit está abierto; errores centralizados (`errors.js`) sin stack en 5xx. | No hay ownership por fila: la frontera es el despliegue completo, no el tenant ([ADR-008](../adr/ADR-008-single-tenancy.md)). |
+| **D**enial of service      | Un servicio lento arrastra a los demás                   | `CircuitBreaker` (`CLOSED→OPEN→HALF_OPEN`, threshold 5), `AbortController 2s`, fallback DB en ordenes, health/ready con draining.                          | El fallback DB puede aumentar carga en RDS durante una caída de productos. Aceptado y medido por alarmas.                     |
+| **E**levation of privilege | Reusar el token de un servicio para llamar a otro        | Los servicios no se autentican entre sí dentro de la task; la autorización es del usuario en el borde. El gateway solo agrega lecturas.                    | Un SSRF en `PRODUCTOS_URL` podría alcanzar metadata de ECS; la URL viene de config, no del usuario.                           |
 
 ---
 
@@ -133,20 +133,21 @@ Enlaces: `frontend/README.md`, `frontend/nginx.conf`, `frontend/app.js`.
 
 ## Riesgos residuales priorizados
 
-| Riesgo                                              | Estado    | Mitigación / siguiente paso                                                      |
-| --------------------------------------------------- | --------- | -------------------------------------------------------------------------------- |
-| Sin aislamiento multi-tenant a nivel DB (RLS)       | Pendiente | `docs/security/rotation.md` §9: columna `tenant_id` + `SET LOCAL app.tenant_id`. |
-| `audit_log` sin retención inmutable (WORM)          | Pendiente | Export mensual a S3 Object Lock; ver rotation.md §9.                             |
-| Rotación de secretos manual                         | Aceptado  | Runbook `docs/security/rotation.md`; automatizar con Secrets Manager a futuro.   |
-| Sin firma/verificación cosign de imágenes           | Pendiente | Documentado en `docs/runbooks/deploy.md`; requiere action pinneada por SHA.      |
-| Roles DB `erp_app`/`erp_migrator` no implementados  | Pendiente | rotation.md §8; requiere bootstrap idempotente y rehearsal en staging.           |
-| `style-src 'unsafe-inline'` en el CSP del dashboard | Aceptado  | Migrar estilos inline a `styles.css` y quitar el permiso.                        |
+| Riesgo                                             | Estado    | Mitigación / siguiente paso                                                                                                                  |
+| -------------------------------------------------- | --------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Sin aislamiento multi-tenant a nivel DB (RLS)      | Aceptado  | [ADR-008](../adr/ADR-008-single-tenancy.md): single-tenant por despliegue. RLS y `SET LOCAL app.tenant_id` solo con un ADR que lo sustituya. |
+| `audit_log` sin retención inmutable (WORM)         | Pendiente | Export mensual a S3 Object Lock; ver rotation.md §9.                                                                                         |
+| Rotación de secretos manual                        | Aceptado  | Runbook `docs/security/rotation.md`; automatizar con Secrets Manager a futuro.                                                               |
+| Sin firma/verificación cosign de imágenes          | Pendiente | Documentado en `docs/runbooks/deploy.md`; requiere action pinneada por SHA.                                                                  |
+| Roles DB `erp_app`/`erp_migrator` no implementados | Pendiente | rotation.md §8; requiere bootstrap idempotente y rehearsal en staging.                                                                       |
+| CSP del dashboard                                  | Resuelto  | `style-src 'self'` sin estilos inline ni scripts inline (`frontend/nginx.conf`); Playwright/axe lo verifica en CI.                           |
 
 ## Referencias
 
 - `SECURITY.md` — canal de reporte y SLA.
 - `docs/adr/ADR-002-oidc-github-actions.md` — identidad de CI sin claves.
 - `docs/adr/ADR-007-security-model.md` — resumen auth/RBAC/audit/diagnostics.
+- `docs/adr/ADR-008-single-tenancy.md` — decisión de single-tenancy por despliegue.
 - `docs/security/rotation.md` — rotación de secretos y gaps conocidos.
 - `packages/shared/src/auth.js` — RBAC y verificación de JWT.
 - `packages/shared/src/middleware.js` — helmet/CORS/rate-limit/request-id.

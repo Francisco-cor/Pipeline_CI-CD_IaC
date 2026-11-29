@@ -16,8 +16,10 @@ issues, security reports and real deployment needs.
 
 ## Production readiness
 
-- Multi-tenant model (`tenant_id` + row-level security) or explicitly document
-  single-tenancy as a supported constraint.
+- Multi-tenant isolation is intentionally out of scope: the supported model is
+  single-tenancy per deployment ([ADR-008](docs/adr/ADR-008-single-tenancy.md)).
+  RLS, tenant columns and per-transaction `SET LOCAL` are the prerequisites if a
+  superseding ADR ever adopts it.
 - Order line items with unit-price snapshots and enforced totals.
 - A dedicated teardown/apply IAM role for the trusted Terraform plan, separate
   from the deploy role.

@@ -35,8 +35,9 @@ threat model quedaba implícito en el código.
   sin clave de verificación **no arranca** (`assertAuthConfig`); no se degrada a
   "sin auth".
 - `tenant_id` viaja en el JWT y se propaga al audit log. **No hay RLS por
-  tenant todavía**; es un gap conocido, documentado en
-  `docs/security/rotation.md` §9.
+  tenant**: la decisión es single-tenancy por despliegue
+  ([ADR-008](ADR-008-single-tenancy.md)); el gap de multi-tenancy queda
+  documentado en `docs/security/rotation.md` §9.
 
 ### Auditoría
 
