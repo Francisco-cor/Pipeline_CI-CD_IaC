@@ -10,7 +10,7 @@
 // scopes, the toast is an aria-live region, and polling pauses while the tab is
 // hidden (visibilitychange) to save requests and battery.
 
-const DEFAULT_API_BASE = 'http://localhost:80';
+const DEFAULT_API_BASE = location.protocol === 'file:' ? 'http://localhost:80' : location.origin;
 const STATIC_API_ALLOWLIST = [
   'http://localhost:80',
   'http://127.0.0.1:80',
@@ -25,6 +25,24 @@ function apiAllowlist() {
   return new Set([...STATIC_API_ALLOWLIST, ...configured]);
 }
 
+function readStorage(key, area = 'local') {
+  try {
+    return (area === 'session' ? sessionStorage : localStorage).getItem(key);
+  } catch (_err) {
+    // Private mode, partitioned iframe or a browser policy can throw here.
+    return null;
+  }
+}
+
+function writeStorage(key, value, area = 'local') {
+  try {
+    (area === 'session' ? sessionStorage : localStorage).setItem(key, value);
+    return true;
+  } catch (_err) {
+    return false;
+  }
+}
+
 function normalizeApiBase(value) {
   if (!value || typeof value !== 'string') return null;
   let url;
@@ -34,28 +52,28 @@ function normalizeApiBase(value) {
     return null;
   }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
-  const sameHost = url.hostname === location.hostname;
-  if (!sameHost && !apiAllowlist().has(url.origin)) return null;
+  // Compare the full origin (scheme + host + port). Checking only the hostname
+  // accepted http://same-host:22 and persisted it as the API base.
+  if (url.origin === location.origin) return url.origin;
+  if (!apiAllowlist().has(url.origin)) return null;
   return url.origin;
 }
 
 const API_BASE = (() => {
   const params = new URLSearchParams(location.search);
-  const candidates = [params.get('api'), localStorage.getItem('api_base'), DEFAULT_API_BASE];
+  const candidates = [params.get('api'), readStorage('api_base'), DEFAULT_API_BASE];
   for (const candidate of candidates) {
     const normalized = normalizeApiBase(candidate);
     if (normalized) {
-      // Never keep a value that failed validation.
-      try {
-        localStorage.setItem('api_base', normalized);
-      } catch (_err) {
-        // Storage can be unavailable (private mode); the page still works.
-      }
+      writeStorage('api_base', normalized);
       return normalized;
     }
   }
   return DEFAULT_API_BASE;
 })();
+
+const TOKEN_KEY = 'api_token';
+const getToken = () => readStorage(TOKEN_KEY, 'session') || '';
 
 const $ = s => document.querySelector(s);
 const escapeHtml = value =>
@@ -80,19 +98,43 @@ const toast = (msg, isErr = true) => {
 
 async function api(path, opts = {}) {
   const url = /^https?:\/\//i.test(path) ? path : `${API_BASE}${path}`;
-  const res = await fetch(url, {
-    headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
-    ...opts,
-  });
-  const text = await res.text();
-  let body;
-  try {
-    body = JSON.parse(text);
-  } catch {
-    body = text;
+  const controller = new AbortController();
+  const timeoutMs = opts.timeoutMs || 5000;
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const headers = { Accept: 'application/json', ...(opts.headers || {}) };
+  if (opts.body !== undefined && headers['Content-Type'] === undefined) {
+    headers['Content-Type'] = 'application/json';
   }
-  const headers = Object.fromEntries(res.headers.entries());
-  return { ok: res.ok, status: res.status, body, headers, text };
+  const token = getToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+
+  try {
+    const res = await fetch(url, { ...opts, headers, signal: controller.signal });
+    if (res.status === 401 && token) {
+      writeStorage(TOKEN_KEY, '', 'session');
+      const input = document.querySelector('#tokenInput');
+      if (input) input.value = '';
+    }
+    const text = await res.text();
+    let body;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      body = text;
+    }
+    const responseHeaders = Object.fromEntries(res.headers.entries());
+    return { ok: res.ok, status: res.status, body, headers: responseHeaders, text };
+  } catch (err) {
+    return {
+      ok: false,
+      status: 0,
+      body: { error: { code: 'NETWORK_ERROR', message: err.name || 'request failed' } },
+      headers: {},
+      text: '',
+    };
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 let healthInFlight = false;
@@ -121,11 +163,11 @@ function renderHealth() {
         <b>stock</b><span class="${s.ok ? 'ok' : 'err'}">${s.status} ${escapeHtml(s.body?.status || '')}</span>
         <b>details pool</b><span class="muted">${pool} uptime ${escapeHtml(d.body?.uptime_s || '—')}s</span>
       </div>
-      <div class="muted mt-8">X-Request-Id: ${escapeHtml(ng.headers['x-request-id'] || '—')} • <a href="${safeApiBase}/metrics" target="_blank" rel="noopener noreferrer">/metrics</a> • <a href="${safeApiBase}/api/v1/productos?limit=1" target="_blank" rel="noopener noreferrer">api sample</a></div>
+      <div class="muted mt-8">X-Request-Id: ${escapeHtml(ng.headers['x-request-id'] || '—')} • <a href="${safeApiBase}/metrics" target="_blank" rel="noopener noreferrer">/metrics</a> • <a href="${safeApiBase}/api/v1/productos?limit=1" target="_blank" rel="noopener noreferrer">API sample</a></div>
     `;
     })
     .catch(() => {
-      health.textContent = 'sin conexión con la API — revisá API_BASE';
+      health.textContent = 'cannot reach the API — check API_BASE and the token';
     })
     .finally(() => {
       health.setAttribute('aria-busy', 'false');
@@ -136,28 +178,30 @@ function renderHealth() {
 async function loadProductos(page = 1) {
   const limit = 5;
   const r = await api(`/api/v1/productos?page=${page}&limit=${limit}`);
-  if (!r.ok) return toast(`productos ${r.status} ${JSON.stringify(r.body).slice(0, 120)}`);
+  if (!r.ok) return toast(`products ${r.status} ${JSON.stringify(r.body).slice(0, 120)}`);
   const total = r.headers['x-total-count'] || r.body.total;
   const hit = r.headers['x-cache'] || '—';
   $('#prodCache').textContent = `X-Cache: ${hit} • X-Total-Count: ${total}`;
   const rows = r.body.data || [];
   $('#prodTable').innerHTML =
-    `<caption class="sr-only">Productos</caption>` +
-    `<tr><th scope="col">id</th><th scope="col">nombre</th><th scope="col">precio</th><th scope="col">stock</th></tr>` +
-    (rows
-      .map(
-        p => `
+    `<caption class="sr-only">Products</caption>` +
+    `<thead><tr><th scope="col">id</th><th scope="col">name</th><th scope="col">price</th><th scope="col">stock</th></tr></thead>` +
+    `<tbody>${
+      rows
+        .map(
+          p => `
     <tr><td>${escapeHtml(p.id)}</td><td>${escapeHtml(p.nombre)}</td><td>${escapeHtml(p.precio)}</td><td>${escapeHtml(p.stock)}</td></tr>
   `
-      )
-      .join('') || '<tr><td colspan="4" class="muted">vacío</td></tr>');
+        )
+        .join('') || '<tr><td colspan="4" class="muted">empty</td></tr>'
+    }</tbody>`;
   // fill select for orden/stock
   const sel = $('#orden-prod');
   if (sel)
     sel.innerHTML = rows
       .map(
         p =>
-          `<option value="${escapeHtml(p.id)}">${escapeHtml(p.id)} — ${escapeHtml(p.nombre.slice(0, 18))} (stock ${escapeHtml(p.stock)})</option>`
+          `<option value="${escapeHtml(p.id)}">${escapeHtml(p.id)} — ${escapeHtml(String(p.nombre ?? '').slice(0, 18))} (stock ${escapeHtml(p.stock)})</option>`
       )
       .join('');
   const sel2 = $('#stock-prod');
@@ -174,25 +218,27 @@ async function createProducto(e) {
   };
   const r = await api('/api/v1/productos', { method: 'POST', body: JSON.stringify(payload) });
   if (r.ok) {
-    toast(`creado id ${r.body.data.id}`, false);
+    toast(`created id ${r.body?.data?.id}`, false);
     loadProductos();
-  } else toast(`create producto ${r.status} ${r.text.slice(0, 180)}`);
+  } else toast(`create product ${r.status} ${r.text.slice(0, 180)}`);
 }
 
 async function loadOrdenes() {
   const r = await api('/api/v1/ordenes?limit=5');
-  if (!r.ok) return toast(`ordenes ${r.status}`);
+  if (!r.ok) return toast(`orders ${r.status}`);
   const rows = r.body.data || [];
   $('#ordenTable').innerHTML =
-    `<caption class="sr-only">Ordenes</caption>` +
-    `<tr><th scope="col">id</th><th scope="col">prod</th><th scope="col">cant</th><th scope="col">total</th><th scope="col">BFF</th></tr>` +
-    (rows
-      .map(
-        o => `
-    <tr><td>${escapeHtml(o.id)}</td><td>${escapeHtml(o.producto_id)}</td><td>${escapeHtml(o.cantidad)}</td><td>${escapeHtml(o.total)}</td><td><button type="button" class="bff-btn" data-orden-id="${Number(o.id)}" aria-label="Agregar producto a la orden ${Number(o.id)}">include</button></td></tr>
+    `<caption class="sr-only">Orders</caption>` +
+    `<thead><tr><th scope="col">id</th><th scope="col">product</th><th scope="col">qty</th><th scope="col">total</th><th scope="col">BFF</th></tr></thead>` +
+    `<tbody>${
+      rows
+        .map(
+          o => `
+    <tr><td>${escapeHtml(o.id)}</td><td>${escapeHtml(o.producto_id)}</td><td>${escapeHtml(o.cantidad)}</td><td>${escapeHtml(o.total)}</td><td><button type="button" class="bff-btn" data-orden-id="${Number(o.id)}" aria-label="Aggregate product for order ${Number(o.id)}">include</button></td></tr>
   `
-      )
-      .join('') || '<tr><td colspan="5" class="muted">vacío</td></tr>');
+        )
+        .join('') || '<tr><td colspan="5" class="muted">empty</td></tr>'
+    }</tbody>`;
 }
 
 async function createOrden(e) {
@@ -205,17 +251,14 @@ async function createOrden(e) {
   };
   const r = await api('/api/v1/ordenes', { method: 'POST', body: JSON.stringify(payload) });
   if (r.ok) {
-    toast(`orden ${r.body.data.id} creada`, false);
+    toast(`order ${r.body?.data?.id} created`, false);
     loadOrdenes();
-  } else toast(`orden ${r.status} ${r.text.slice(0, 200)}`);
+  } else toast(`order ${r.status} ${r.text.slice(0, 200)}`);
 }
 
 async function bff(id) {
   const direct = await api(`/api/v1/ordenes/${id}?include=producto`);
-  const viaGateway = await api(`/api/v1/bff/ordenes/${id}`).catch(() => ({
-    ok: false,
-    status: 'no gateway',
-  }));
+  const viaGateway = await api(`/api/v1/bff/ordenes/${id}`);
   $('#bffBox').textContent = JSON.stringify({ direct, gateway: viaGateway }, null, 2);
   if (!direct.ok) toast(`bff direct ${direct.status}`);
 }
@@ -225,15 +268,17 @@ async function loadStock() {
   if (!r.ok) return toast(`stock ${r.status}`);
   const rows = r.body.data || [];
   $('#stockTable').innerHTML =
-    `<caption class="sr-only">Movimientos de stock</caption>` +
-    `<tr><th scope="col">id</th><th scope="col">prod</th><th scope="col">cant</th><th scope="col">tipo</th></tr>` +
-    (rows
-      .map(
-        s => `
-    <tr><td>${escapeHtml(s.id)}</td><td>${escapeHtml(s.producto_id)}</td><td>${escapeHtml(s.cantidad)}</td><td>${escapeHtml(s.tipo)}</td></tr>
+    `<caption class="sr-only">Stock movements</caption>` +
+    `<thead><tr><th scope="col">id</th><th scope="col">product</th><th scope="col">qty</th><th scope="col">type</th></tr></thead>` +
+    `<tbody>${
+      rows
+        .map(
+          m => `
+    <tr><td>${escapeHtml(m.id)}</td><td>${escapeHtml(m.producto_id)}</td><td>${escapeHtml(m.cantidad)}</td><td>${escapeHtml(m.tipo)}</td></tr>
   `
-      )
-      .join('') || '<tr><td colspan="4" class="muted">vacío</td></tr>');
+        )
+        .join('') || '<tr><td colspan="4" class="muted">empty</td></tr>'
+    }</tbody>`;
 }
 
 async function createStock(e) {
@@ -246,7 +291,7 @@ async function createStock(e) {
   };
   const r = await api('/api/v1/stock', { method: 'POST', body: JSON.stringify(payload) });
   if (r.ok) {
-    toast(`stock ${r.body.data.id} ${payload.tipo}`, false);
+    toast(`stock ${r.body?.data?.id} ${payload.tipo}`, false);
     loadStock();
     loadProductos();
   } else toast(`stock ${r.status} ${r.text.slice(0, 200)}`);
@@ -277,13 +322,26 @@ function bind() {
       toast('API_BASE rejected: use an http(s) same-origin or allowlisted URL');
       return;
     }
-    try {
-      localStorage.setItem('api_base', normalized);
-    } catch (_err) {
-      toast('No se pudo guardar API_BASE (localStorage bloqueado)');
+    if (!writeStorage('api_base', normalized)) {
+      toast('API_BASE could not be saved (storage is blocked)');
       return;
     }
     location.href = '?api=' + encodeURIComponent(normalized);
+  });
+
+  const tokenInput = $('#tokenInput');
+  tokenInput.value = getToken();
+  $('#tokenSave').addEventListener('click', () => {
+    const token = tokenInput.value.trim();
+    if (!writeStorage(TOKEN_KEY, token, 'session')) {
+      toast('The token could not be stored in sessionStorage');
+      return;
+    }
+    toast(token ? 'Bearer token stored for this tab' : 'Bearer token cleared', false);
+    renderHealth();
+    loadProductos();
+    loadOrdenes();
+    loadStock();
   });
 
   $('#btnRefresh').addEventListener('click', () => {
@@ -307,13 +365,15 @@ function bind() {
       box.hidden = true;
       return;
     }
-    api('/api/v1/productos/health/details')
-      .then(r => {
-        box.textContent = JSON.stringify(r.body, null, 2);
-        box.hidden = false;
-        trigger.setAttribute('aria-expanded', 'true');
-      })
-      .catch(() => toast('health/details no disponible'));
+    api('/api/v1/productos/health/details').then(r => {
+      if (!r.ok) {
+        toast(`health/details ${r.status}${r.status === 401 ? ' — set a Bearer token' : ''}`);
+        return;
+      }
+      box.textContent = JSON.stringify(r.body, null, 2);
+      box.hidden = false;
+      trigger.setAttribute('aria-expanded', 'true');
+    });
   });
 
   $('#prodForm').addEventListener('submit', createProducto);

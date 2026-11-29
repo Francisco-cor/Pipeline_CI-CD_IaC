@@ -253,3 +253,42 @@ select:focus-visible,
     transition: none !important;
   }
 }
+
+/* Small screens: the header controls were fixed-width and overflowed at 360px. */
+@media (max-width: 640px) {
+  header {
+    padding: 16px;
+  }
+  .controls {
+    margin-left: 0;
+    width: 100%;
+  }
+  .controls input,
+  .controls button {
+    flex: 1 1 140px;
+    min-width: 0;
+    width: auto;
+    max-width: 100%;
+  }
+  .kv {
+    grid-template-columns: 84px 1fr;
+  }
+  .toast {
+    left: 16px;
+    right: 16px;
+    max-width: none;
+  }
+}
+
+.controls {
+  flex-wrap: wrap;
+}
+
+.api-input {
+  max-width: 100%;
+}
+
+td,
+th {
+  overflow-wrap: anywhere;
+}
