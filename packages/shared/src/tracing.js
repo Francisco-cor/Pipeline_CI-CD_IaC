@@ -22,7 +22,9 @@ function initTracing(serviceName) {
     const { NodeSDK } = require('@opentelemetry/sdk-node');
     const { getNodeAutoInstrumentations } = require('@opentelemetry/auto-instrumentations-node');
     const { OTLPTraceExporter } = require('@opentelemetry/exporter-trace-otlp-http');
-    const { Resource } = require('@opentelemetry/resources');
+    // OTel 2.x removed the Resource constructor; the factory is the supported
+    // API. SemanticResourceAttributes is a deprecated alias but still exported.
+    const { resourceFromAttributes } = require('@opentelemetry/resources');
     const { SemanticResourceAttributes } = require('@opentelemetry/semantic-conventions');
 
     const svc =
@@ -35,7 +37,7 @@ function initTracing(serviceName) {
     const sampleRatio = Number(process.env.TRACE_SAMPLE_RATIO || '0.1');
 
     sdk = new NodeSDK({
-      resource: new Resource({
+      resource: resourceFromAttributes({
         [SemanticResourceAttributes.SERVICE_NAME]: svc,
         [SemanticResourceAttributes.SERVICE_VERSION]: process.env.APP_VERSION || 'dev',
         [SemanticResourceAttributes.DEPLOYMENT_ENVIRONMENT]:
