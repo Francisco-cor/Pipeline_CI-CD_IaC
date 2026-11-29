@@ -50,3 +50,8 @@ SONDEO_Y_MEJORAS.md
 
 # Frontend is built from its own context
 frontend/
+
+# Playwright browsers/reports are test artifacts, not service inputs (~300 MB)
+.playwright-browsers/
+playwright-report/
+test-results/
