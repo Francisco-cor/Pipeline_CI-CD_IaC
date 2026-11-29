@@ -1,8 +1,8 @@
 {
   "private": true,
   "name": "erp-pipeline-root",
-  "version": "1.13.0",
-  "description": "Root workspace for the cloud-native microservices reference stack \u2014 shared lint/format. See services/*/package.json",
+  "version": "1.14.0",
+  "description": "Root workspace for the cloud-native microservices reference stack — shared lint/format. See services/*/package.json",
   "workspaces": [
     "services/*",
     "migrations",

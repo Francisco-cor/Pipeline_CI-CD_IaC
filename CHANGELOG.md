@@ -1,3 +1,51 @@
+# [1.14.0](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/compare/v1.13.0...v1.14.0) (2026-11-29)
+
+
+### Bug Fixes
+
+* **cache:** true LRU eviction, write mirroring and single-flight wrap ([aaf4f5c](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/aaf4f5c24ddf3b01e2f20ab318de5376f7e7387a))
+* **ci:** avoid set -e exiting the required-check aggregator ([e5f0658](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/e5f06580ff5a949b6cb5872c671bf9093e76717b))
+* **ci:** download actionlint from the versioned tag ([668a0f5](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/668a0f561068e7a233af935919e3e3438cc4f5b5))
+* **ci:** make Trivy gates deterministic and resolve the local BFF upstream ([481bd52](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/481bd52493a3293df64e9571a838043b7f41cadd))
+* **ci:** pass test files, not a directory, to node --test ([0ab7500](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/0ab7500d85d96431767740f17bdd294613fe1c53))
+* **circuit:** allow one half-open probe and ignore stale results ([8e1b6c9](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/8e1b6c997f70433e3aafec9f42ad4c14bfd504aa))
+* **ci:** require pg lazily in the data-model check ([68b97e1](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/68b97e1263c6f6dbe5974e68a48511c4f9d4f94f))
+* **compose:** stop publishing Redis and add init/health checks ([10c6982](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/10c6982af0420ceb53c627d1d747c486866acbc0))
+* **dx:** make the hot-reload stack actually install dev dependencies ([58eae98](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/58eae98a5b3822463498dbaf9c29d43e67238cc7))
+* **edge:** block _circuit diagnostics and forward proto headers ([604e828](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/604e828ddd0a0fe66c5336801599fbe9eb35bebd))
+* **edge:** re-resolve compose upstreams after container recreation ([ef69037](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/ef69037ef9117441353308ddd0aabbef77bd0e83))
+* **gateway:** return 503 for upstream outages instead of 500 ([f0e62e9](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/f0e62e9fdfb4fa310e5eab91a71dd319a71148a9))
+* **health:** return 503 from readiness when a dependency is down ([4790163](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/47901637e5615a0514c24027bc43d2ec424f4ce9))
+* **logger:** redact secrets and prevent core-field override ([ab44b50](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/ab44b50c033bd0c500fdf908f80bb2dbe84f3c80))
+* **metrics:** resolve route labels at response time and guard aborts ([4cdbb04](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/4cdbb04567ba10294d79de2c00321c3ecea41b31))
+* **migrations:** create the stock triggers per table ([a4b2f08](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/a4b2f0816c1e20323b2db00aac9ed26bdc4c2f88))
+* **migrations:** harden locking, connectivity and history checks ([cacd682](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/cacd682eb2ed54ec3add969ada82390b7e3ed789))
+* **nginx:** re-resolve every compose upstream ([fee0b20](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/fee0b2016c924705272a58b3b4b79eb1df53b5cb))
+* **ordenes:** classify HTTP fallback errors without masking a non-string message ([4f3849d](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/4f3849d988ab5a9762cd33cc1ca750620db761d6))
+* **ordenes:** keep the BFF producto aggregation on a database fallback ([bb88a27](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/bb88a27032f8b9f01ce56b84a7216985a5f9d710))
+* **pagination:** emit relative Link headers and preserve filters ([d061957](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/d061957a7e7db0921e0da140514788f737b099d1))
+* **queue:** terminate exhausted outbox events and drain in-flight work ([ce1132d](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/ce1132d5eff9cc15b7f642231a32f514b8a78f70))
+* **security:** replace placeholder RDS CA with the AWS global bundle ([e7662e2](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/e7662e2e889931ccecdeefc70c20e516557e745a))
+* **stock:** enforce an append-only ledger and reconcile opening balances ([2bb146b](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/2bb146b6bf4f9e80380f91151932e63a6c216dfb))
+* **stock:** invalidate every product in a multi-line order event ([cc3cef2](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/cc3cef297f34cc9885f81c23a3bdd28fc8c0af32))
+* **stock:** use one rollback path and guard trigger message mapping ([fab2ed2](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/fab2ed21343ed61272d3d6105effd4706be26220))
+* **supply-chain:** make ECR immutable and stop pushing latest ([fabf2f9](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/fabf2f9b3afbb8c172548461b348e54d1288555e))
+* **terraform:** encode DB credentials and scope secret access ([303ebbe](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/303ebbe28b4e10de8ac281075322b0cd0d633240))
+* **tracing:** use the OTel 2.x resource factory ([46f82bf](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/46f82bf1bbb2efab95770825edbc9f648f7a35c9))
+
+
+### Features
+
+* **auth:** enforce JWT_ISSUER and JWT_AUDIENCE when configured ([2fc312c](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/2fc312c2fcbc47e6e6765fca2a796b792c50fa7e))
+* **compose:** add an optional Jaeger tracing profile ([0969d83](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/0969d83c1e3fac1e26364063b6d33e260527440b))
+* **db:** add explicit DB_SSL_MODE with validated CA loading ([62ffef3](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/62ffef36cedf5639217e20ff92839c4ea243a378))
+* **dx:** add a preflight, a devcontainer and migration/doc guards ([f90f9d4](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/f90f9d4226f68c26e2ae78e55f5910bad8b186f0))
+* **frontend:** make the dashboard same-origin, resilient and accessible ([ac8de2d](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/ac8de2d3e74fba36c9c18290e8bc9330717a3661))
+* **idempotency:** scope keys by principal and add leases ([b957c2d](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/b957c2db78faf7fefe92e89c0bdabbaf99abb598))
+* **ordenes:** add line items with price snapshots and enforced totals ([8540456](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/8540456596fc86841c2310c0e72cb47494ac3a00))
+* **terraform:** harden ECS runtime and remove author-specific inputs ([ddd7337](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/ddd7337586ed971f6cc4fde9cf80d5f2f20d1811))
+* **terraform:** separate the plan/teardown role from deploy ([ba11e9b](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/ba11e9b434c4c3ac0b0a45f1284d351d74ef9226))
+
 # [1.13.0](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/compare/v1.12.0...v1.13.0) (2026-11-14)
 
 
