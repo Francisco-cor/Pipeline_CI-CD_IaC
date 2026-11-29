@@ -12,6 +12,7 @@ const {
   requireDiagnostics,
   securityMiddleware,
   shutdownTracing,
+  startIdempotencyCleanup,
   trustProxyValue,
 } = require('@erp/shared');
 const express = require('express');
@@ -70,6 +71,9 @@ app.use('/api/v1/ordenes', ordenesRouter);
 app.use(notFoundHandler);
 app.use(errorHandler);
 
+// Reap expired Idempotency-Key rows in the background (unref'd timer).
+const idempotencyCleanup = startIdempotencyCleanup(pool);
+
 module.exports = app;
 
 /* istanbul ignore next -- exercised by the container entrypoint, not supertest */
@@ -83,7 +87,7 @@ if (require.main === module) {
     logger,
     server,
     pool,
-    onShutdown: [() => shutdownTracing()],
+    onShutdown: [() => idempotencyCleanup?.stop?.(), () => shutdownTracing()],
   });
   lifecycle.install();
 }

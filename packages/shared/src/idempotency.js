@@ -34,6 +34,19 @@ function hashBody(body) {
     .digest('hex');
 }
 
+function ttlHoursFromEnv(env = process.env) {
+  const value = Number(env.IDEMPOTENCY_TTL_HOURS);
+  return Number.isFinite(value) && value > 0 ? value : DEFAULT_TTL_HOURS;
+}
+
+function principalOf(req) {
+  const auth = req.auth || {};
+  return {
+    actorSub: auth.sub === undefined || auth.sub === null ? '' : String(auth.sub),
+    tenantId: auth.tenantId === undefined || auth.tenantId === null ? '' : String(auth.tenantId),
+  };
+}
+
 /**
  * @param {object} opts
  * @param {string} opts.scope - logical endpoint, e.g. "ordenes:create"
@@ -45,16 +58,42 @@ function idempotency(opts) {
   const scope = opts.scope;
   const pool = opts.pool;
   const waitMs = opts.waitMs ?? 2000;
+  const ttlHours = opts.ttlHours ?? ttlHoursFromEnv();
   if (!scope) throw new Error('idempotency requires a scope');
   if (!pool) throw new Error('idempotency requires a pool');
 
-  async function claim(key, requestHash) {
+  async function claim(key, requestHash, principal) {
+    // The unique index is (scope, COALESCE(actor_sub,''), COALESCE(tenant_id,''), key).
+    // A plain ON CONFLICT DO NOTHING handles both a concurrent claim by the same
+    // principal and a different principal reusing the same client key.
     const { rows } = await pool.query(
-      `INSERT INTO idempotency_keys (scope, key, request_hash, status)
-       VALUES ($1, $2, $3, 'in_progress')
-       ON CONFLICT (scope, key) DO NOTHING
+      `INSERT INTO idempotency_keys
+         (scope, key, request_hash, status, actor_sub, tenant_id, claimed_at, expires_at)
+       VALUES ($1, $2, $3, 'in_progress', $4, $5, NOW(), NOW() + ($6 * INTERVAL '1 hour'))
+       ON CONFLICT DO NOTHING
        RETURNING id`,
-      [scope, key, requestHash]
+      [scope, key, requestHash, principal.actorSub, principal.tenantId, ttlHours]
+    );
+    return rows.length > 0;
+  }
+
+  async function takeoverExpired(key, requestHash, principal) {
+    const { rows } = await pool.query(
+      `UPDATE idempotency_keys
+          SET request_hash = $1,
+              status = 'in_progress',
+              response_status = NULL,
+              response_json = NULL,
+              claimed_at = NOW(),
+              expires_at = NOW() + ($2 * INTERVAL '1 hour'),
+              updated_at = NOW()
+        WHERE scope = $3 AND key = $4
+          AND COALESCE(actor_sub, '') = $5
+          AND COALESCE(tenant_id, '') = $6
+          AND status = 'in_progress'
+          AND (expires_at IS NULL OR expires_at < NOW())
+        RETURNING id`,
+      [requestHash, ttlHours, scope, key, principal.actorSub, principal.tenantId]
     );
     return rows.length > 0;
   }
@@ -69,9 +108,10 @@ function idempotency(opts) {
     }
 
     const requestHash = hashBody(req.body);
+    const principal = principalOf(req);
     let claimed;
     try {
-      claimed = await claim(key, requestHash);
+      claimed = await claim(key, requestHash, principal);
     } catch (err) {
       return next(err);
     }
@@ -81,17 +121,33 @@ function idempotency(opts) {
       for (;;) {
         // eslint-disable-next-line no-await-in-loop
         const { rows } = await pool.query(
-          `SELECT request_hash, status, response_status, response_json
-           FROM idempotency_keys WHERE scope = $1 AND key = $2`,
-          [scope, key]
+          `SELECT request_hash, status, response_status, response_json, expires_at
+             FROM idempotency_keys
+            WHERE scope = $1 AND key = $2
+              AND COALESCE(actor_sub, '') = $3
+              AND COALESCE(tenant_id, '') = $4`,
+          [scope, key, principal.actorSub, principal.tenantId]
         );
         const row = rows[0];
 
         if (!row) {
-          // The original failed with 5xx and released the key; try to claim it.
+          // The original failed with a non-2xx and released the key, or the
+          // row expired between queries; try to claim it again.
           // eslint-disable-next-line no-await-in-loop
-          claimed = await claim(key, requestHash);
+          claimed = await claim(key, requestHash, principal);
           if (claimed) break;
+          if (Date.now() >= deadline) {
+            res.set('Retry-After', '1');
+            return next(
+              new AppError(
+                409,
+                'IDEMPOTENCY_IN_PROGRESS',
+                'A request with this Idempotency-Key is still in progress'
+              )
+            );
+          }
+          // eslint-disable-next-line no-await-in-loop
+          await new Promise(resolve => setTimeout(resolve, 100));
           continue;
         }
 
@@ -109,6 +165,12 @@ function idempotency(opts) {
           res.set('Idempotent-Replayed', 'true');
           return res.status(row.response_status || 200).json(row.response_json);
         }
+
+        // A crashed or timed-out original leaves an in_progress row. Take it
+        // over once its lease expires instead of blocking this key forever.
+        const leaseExpired = !row.expires_at || new Date(row.expires_at).getTime() < Date.now();
+        // eslint-disable-next-line no-await-in-loop
+        if (leaseExpired && (await takeoverExpired(key, requestHash, principal))) break;
 
         if (Date.now() >= deadline) {
           res.set('Retry-After', '1');
@@ -130,17 +192,35 @@ function idempotency(opts) {
 
     const persist = (status, body) => {
       const logger = require('./logger');
+      // Only successful responses are replayable. A 4xx (for example a
+      // transient 409 STOCK_CONFLICT) must be retryable immediately; the old
+      // behavior cached it for the whole TTL.
       const query =
-        status >= 500
-          ? pool.query('DELETE FROM idempotency_keys WHERE scope = $1 AND key = $2', [scope, key])
-          : pool.query(
+        status >= 200 && status < 300
+          ? pool.query(
               `UPDATE idempotency_keys
                   SET status = 'completed',
                       response_status = $1,
                       response_json = $2::jsonb,
                       updated_at = NOW()
-                WHERE scope = $3 AND key = $4`,
-              [status, body === undefined ? null : JSON.stringify(body), scope, key]
+                WHERE scope = $3 AND key = $4
+                  AND COALESCE(actor_sub, '') = $5
+                  AND COALESCE(tenant_id, '') = $6`,
+              [
+                status,
+                body === undefined ? null : JSON.stringify(body),
+                scope,
+                key,
+                principal.actorSub,
+                principal.tenantId,
+              ]
+            )
+          : pool.query(
+              `DELETE FROM idempotency_keys
+                WHERE scope = $1 AND key = $2
+                  AND COALESCE(actor_sub, '') = $3
+                  AND COALESCE(tenant_id, '') = $4`,
+              [scope, key, principal.actorSub, principal.tenantId]
             );
       return query.catch(err => {
         logger.warn('idempotency_persist_failed', { scope, error: err.message });
@@ -167,14 +247,47 @@ function idempotency(opts) {
 }
 
 async function cleanupIdempotencyKeys(pool, opts = {}) {
-  const ttlHours =
-    opts.ttlHours ?? (Number(process.env.IDEMPOTENCY_TTL_HOURS) || DEFAULT_TTL_HOURS);
+  const ttlHours = opts.ttlHours ?? ttlHoursFromEnv();
   const { rowCount } = await pool.query(
     `DELETE FROM idempotency_keys
-      WHERE created_at < NOW() - ($1 * INTERVAL '1 hour')`,
+      WHERE COALESCE(expires_at, created_at + ($1 * INTERVAL '1 hour')) < NOW()`,
     [ttlHours]
   );
   return rowCount;
+}
+
+/**
+ * Reap expired idempotency rows on a timer. The interval is intentionally
+ * unref'd so it never keeps a process alive during shutdown.
+ */
+function startIdempotencyCleanup(pool, opts = {}) {
+  if (String(process.env.IDEMPOTENCY_CLEANUP_ENABLED || '').toLowerCase() === 'false') return null;
+  const intervalMs =
+    opts.intervalMs ?? (Number(process.env.IDEMPOTENCY_CLEANUP_INTERVAL_MS) || 60 * 60 * 1000);
+  const logger = require('./logger');
+  let stopped = false;
+
+  async function run() {
+    if (stopped) return 0;
+    try {
+      return await cleanupIdempotencyKeys(pool);
+    } catch (err) {
+      logger.warn('idempotency_cleanup_failed', { error: err.message });
+      return 0;
+    }
+  }
+
+  const timer = setInterval(run, intervalMs);
+  if (typeof timer.unref === 'function') timer.unref();
+  run();
+
+  return {
+    runNow: run,
+    stop() {
+      stopped = true;
+      clearInterval(timer);
+    },
+  };
 }
 
 module.exports = {
@@ -182,5 +295,7 @@ module.exports = {
   hashBody,
   stableStringify,
   cleanupIdempotencyKeys,
+  startIdempotencyCleanup,
+  principalOf,
   DEFAULT_TTL_HOURS,
 };

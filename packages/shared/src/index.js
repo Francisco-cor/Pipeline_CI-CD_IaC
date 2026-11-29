@@ -66,6 +66,7 @@ module.exports = {
   // idempotency
   idempotency: idempotency.idempotency,
   cleanupIdempotencyKeys: idempotency.cleanupIdempotencyKeys,
+  startIdempotencyCleanup: idempotency.startIdempotencyCleanup,
 
   // pagination
   parsePagination: pagination.parsePagination,

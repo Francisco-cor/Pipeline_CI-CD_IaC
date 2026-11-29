@@ -14,6 +14,7 @@ const {
   requireDiagnostics,
   securityMiddleware,
   shutdownTracing,
+  startIdempotencyCleanup,
   trustProxyValue,
 } = require('@erp/shared');
 const express = require('express');
@@ -71,6 +72,7 @@ app.use(errorHandler);
 
 // With SQS configured, the stock task both relays committed outbox rows and
 // consumes events. The inbox transaction makes redeliveries idempotent.
+const idempotencyCleanup = startIdempotencyCleanup(pool);
 const outboxRelay = queue.startOutboxRelay(pool);
 const queueConsumer = queue.startConsumer(handleQueueEvent, { pool });
 
@@ -90,6 +92,7 @@ if (require.main === module) {
     onShutdown: [
       () => outboxRelay?.stop?.(),
       () => queueConsumer?.stop?.(),
+      () => idempotencyCleanup?.stop?.(),
       () => shutdownTracing(),
     ],
   });

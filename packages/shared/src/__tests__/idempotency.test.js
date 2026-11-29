@@ -5,11 +5,16 @@ const request = require('supertest');
 
 const pool = require('../db');
 const { errorHandler } = require('../errors');
-const { idempotency } = require('../idempotency');
+const { cleanupIdempotencyKeys, hashBody, idempotency } = require('../idempotency');
 
 const scope = `test:idem:${Date.now()}`;
 const app = express();
 app.use(express.json());
+app.use((req, _res, next) => {
+  const sub = req.get('x-test-sub');
+  if (sub) req.auth = { sub, tenantId: req.get('x-test-tenant') || null };
+  next();
+});
 
 let executions = 0;
 app.post('/items', idempotency({ scope, pool, waitMs: 3000 }), async (req, res) => {
@@ -17,6 +22,10 @@ app.post('/items', idempotency({ scope, pool, waitMs: 3000 }), async (req, res) 
   const id = executions;
   if (req.body.slow) await new Promise(resolve => setTimeout(resolve, 150));
   res.status(201).json({ id, body: req.body });
+});
+app.post('/conflict', idempotency({ scope: `${scope}:conflict`, pool }), async (req, res) => {
+  executions += 1;
+  res.status(409).json({ error: { code: 'STOCK_CONFLICT' } });
 });
 app.use(errorHandler);
 
@@ -67,6 +76,81 @@ describe('Idempotency-Key middleware', () => {
     const res = await request(app).post('/items').set('Idempotency-Key', 'bad key').send({});
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe('VALIDATION_ERROR');
+  });
+
+  it('isolates the same key between principals', async () => {
+    const key = `principal-${Date.now()}`;
+    const body = { value: 9 };
+
+    const alice = await request(app)
+      .post('/items')
+      .set('Idempotency-Key', key)
+      .set('x-test-sub', 'alice')
+      .set('x-test-tenant', 'acme')
+      .send(body);
+    const bob = await request(app)
+      .post('/items')
+      .set('Idempotency-Key', key)
+      .set('x-test-sub', 'bob')
+      .set('x-test-tenant', 'acme')
+      .send(body);
+    const aliceAgain = await request(app)
+      .post('/items')
+      .set('Idempotency-Key', key)
+      .set('x-test-sub', 'alice')
+      .set('x-test-tenant', 'acme')
+      .send(body);
+
+    expect(alice.status).toBe(201);
+    expect(bob.status).toBe(201);
+    expect(bob.body.id).not.toBe(alice.body.id);
+    expect(aliceAgain.body.id).toBe(alice.body.id);
+    expect(aliceAgain.headers['idempotent-replayed']).toBe('true');
+  });
+
+  it('does not cache a non-2xx response', async () => {
+    const key = `conflict-${Date.now()}`;
+    const first = await request(app).post('/conflict').set('Idempotency-Key', key).send({});
+    const second = await request(app).post('/conflict').set('Idempotency-Key', key).send({});
+    expect(first.status).toBe(409);
+    expect(second.status).toBe(409);
+    expect(second.headers['idempotent-replayed']).toBeUndefined();
+
+    const { rows } = await pool.query(
+      'SELECT 1 FROM idempotency_keys WHERE scope = $1 AND key = $2',
+      [`${scope}:conflict`, key]
+    );
+    expect(rows).toHaveLength(0);
+  });
+
+  it('takes over an expired in-progress lease', async () => {
+    const key = `expired-${Date.now()}`;
+    const body = { value: 11 };
+    await pool.query(
+      `INSERT INTO idempotency_keys
+         (scope, key, request_hash, status, claimed_at, expires_at)
+       VALUES ($1, $2, $3, 'in_progress', NOW() - INTERVAL '2 hours', NOW() - INTERVAL '1 hour')`,
+      [scope, key, hashBody(body)]
+    );
+
+    const res = await request(app).post('/items').set('Idempotency-Key', key).send(body);
+    expect(res.status).toBe(201);
+    expect(res.headers['idempotent-replayed']).toBeUndefined();
+  });
+
+  it('reaps expired rows', async () => {
+    const key = `reap-${Date.now()}`;
+    await pool.query(
+      `INSERT INTO idempotency_keys (scope, key, request_hash, status, expires_at)
+       VALUES ($1, $2, 'x', 'in_progress', NOW() - INTERVAL '1 hour')`,
+      [scope, key]
+    );
+    await cleanupIdempotencyKeys(pool);
+    const { rows } = await pool.query(
+      'SELECT 1 FROM idempotency_keys WHERE scope = $1 AND key = $2',
+      [scope, key]
+    );
+    expect(rows).toHaveLength(0);
   });
 
   it('does nothing when the header is absent', async () => {
