@@ -1,44 +1,44 @@
 name: Bug report
-description: Reportar un comportamiento incorrecto en local, CI o un entorno desplegado.
+description: Report incorrect behavior in local, CI or a deployed environment.
 title: '[bug] '
 labels: ['bug', 'triage']
 body:
   - type: markdown
     attributes:
       value: |
-        Gracias por reportar. **No incluyas secretos, tokens ni datos de clientes.**
-        Para vulnerabilidades usá el canal privado de
-        [Security Advisories](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/security/advisories/new),
-        nunca un issue público. Ver `SECURITY.md` en el repo.
+        Thanks for reporting. **Do not include secrets, tokens or customer data.**
+        For vulnerabilities use the private channel described in
+        [SECURITY.md](https://github.com/your-org/your-repo/blob/main/SECURITY.md),
+        never a public issue.
 
   - type: textarea
     id: summary
     attributes:
-      label: Resumen
-      description: Qué esperabas y qué pasó. Una o dos frases.
-      placeholder: Al pedir GET /api/v1/productos?limit=1 el header X-Total-Count viene vacío.
+      label: Summary
+      description: What you expected and what happened, in one or two sentences.
+      placeholder: GET /api/v1/productos?limit=1 returns an empty X-Total-Count header.
     validations:
       required: true
 
   - type: dropdown
     id: environment
     attributes:
-      label: Entorno
+      label: Environment
       options:
         - Local (docker compose)
         - CI (GitHub Actions)
         - dev
         - staging
         - prod
-        - Otro
+        - Other
     validations:
       required: true
 
   - type: textarea
     id: steps
     attributes:
-      label: Pasos para reproducir
-      description: Comandos exactos y datos mínimos.
+      label: Steps to reproduce
+      description: Exact commands and the minimum data set.
       placeholder: |
         1. cp .env.example .env && make setup
         2. curl -i http://localhost:80/api/v1/productos?limit=1
@@ -49,31 +49,31 @@ body:
   - type: textarea
     id: expected
     attributes:
-      label: Comportamiento esperado
+      label: Expected behavior
     validations:
       required: true
 
   - type: textarea
     id: actual
     attributes:
-      label: Comportamiento actual
-      description: Incluí logs, requestId y status HTTP. Redactá secretos.
+      label: Actual behavior
+      description: Include logs, request id and HTTP status. Redact secrets.
     validations:
       required: true
 
   - type: input
     id: version
     attributes:
-      label: Versión / commit
-      description: Tag, imagen `sha-<short>` o salida de `git rev-parse --short HEAD`.
-      placeholder: v1.12.0 / sha-abc1234
+      label: Version / commit
+      description: Tag, `sha-<short>` image or `git rev-parse --short HEAD`.
+      placeholder: v1.13.0 / sha-abc1234
     validations:
       required: false
 
   - type: textarea
     id: extra
     attributes:
-      label: Contexto adicional
-      description: Screenshots, dashboards, links a runs de CI.
+      label: Additional context
+      description: Screenshots, dashboards, links to CI runs.
     validations:
       required: false

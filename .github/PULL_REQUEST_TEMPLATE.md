@@ -1,21 +1,21 @@
 <!--
-  Título: tipo(scope): resumen en imperativo (ver CONTRIBUTING.md).
-  Un PR = un scope. Si el cambio toca varias fases, dividilo.
+  Title: type(scope): imperative summary (see CONTRIBUTING.md).
+  One PR = one scope. If the change spans unrelated areas, split it.
 -->
 
-## Qué cambia
+## What changed
 
-<!-- 2-5 bullets. Enlazá el issue o el ADR si aplica. -->
+<!-- 2-5 bullets. Link the issue or ADR if applicable. -->
 
 -
 
-## Por qué
+## Why
 
-<!-- Problema, incidente o decisión. Sin esto, el reviewer no puede evaluar el riesgo. -->
+<!-- Problem, incident or decision. Without this the reviewer cannot assess risk. -->
 
-## Cómo probarlo
+## How to test
 
-<!-- Comandos reproducibles. Si no corriste nada, decilo explícitamente. -->
+<!-- Reproducible commands. If you did not run anything, say so explicitly. -->
 
 ```bash
 
@@ -23,21 +23,22 @@
 
 ## Definition of Done
 
-- [ ] **Tests/cobertura:** agregué o actualicé tests; `npm test` (o `make verify-full`)
-      pasa. Si bajó la cobertura, expliqué por qué.
-- [ ] **Migración/rollback:** si toqué `migrations/sql/*`, la migración es
-      idempotente (`IF NOT EXISTS`, checksum) y documenté cómo revertir o
-      forward-fix. Si no aplica, marqué esta casilla.
-- [ ] **Dashboards/alarmas:** si agregué una señal nueva (endpoint, cola, métrica),
-      actualicé `terraform/dashboard.tf`/`observability.tf` y `docs/observability.md`.
-- [ ] **Seguridad:** revisé auth/RBAC (`packages/shared/src/auth.js`), no agregué
-      secretos ni logs con PII, y los diagnósticos siguen apagados en prod
-      (`ENABLE_DIAGNOSTICS=false`). Ver `SECURITY.md`.
-- [ ] **Documentación:** actualicé `README.md`/`docs/`/OpenAPI/ADR según el cambio.
-      `scripts/check-docs-links.sh` pasa.
-- [ ] **CI required verde:** el check `CI required` está en verde (no alcanza con
-      jobs individuales; `ci-required` agrega todos).
+- [ ] **Tests/coverage:** added or updated tests; `npm test` (or `make verify-full`)
+      passes. If coverage dropped, explain why.
+- [ ] **Migration/rollback:** if I touched `migrations/sql/*`, the migration is
+      idempotent, ordered after the highest applied version, and I documented how
+      to roll forward/back. Otherwise this box is checked as not applicable.
+- [ ] **Dashboards/alerts:** if I added a new signal (endpoint, queue, metric), I
+      updated `terraform/dashboard.tf`/`observability.tf` and
+      `docs/observability.md`.
+- [ ] **Security:** reviewed auth/RBAC (`packages/shared/src/auth.js`), added no
+      secrets or PII to logs, and diagnostics stay disabled in production
+      (`ENABLE_DIAGNOSTICS=false`). See `SECURITY.md`.
+- [ ] **Documentation:** updated `README.md`/`docs/`/OpenAPI/ADR as needed.
+      `scripts/check-docs-links.sh` passes.
+- [ ] **CI required green:** the `CI required` check is green (individual jobs
+      are aggregated; `ci-required` is the only required status check).
 
-## Notas para el reviewer
+## Notes for the reviewer
 
-<!-- Trade-offs, partes que conviene mirar primero, riesgo residual. -->
+<!-- Trade-offs, parts to look at first, residual risk. -->

@@ -1,64 +1,64 @@
 name: Feature request
-description: Proponer una mejora de producto, DX, infraestructura o documentación.
+description: Propose a product, DX, infrastructure or documentation improvement.
 title: '[feat] '
 labels: ['enhancement', 'triage']
 body:
   - type: markdown
     attributes:
       value: |
-        Antes de abrir el issue, revisá `docs/ARCHITECTURE.md` y los ADR en
-        `docs/adr/`: el proyecto prioriza cambios pequeños, con rollback y
-        coste explícito (FinOps).
+        Before opening the issue, read `docs/ARCHITECTURE.md` and the ADRs in
+        `docs/adr/`: the project favors small, reversible changes with an
+        explicit cost.
 
   - type: textarea
     id: problem
     attributes:
-      label: Problema
-      description: Qué duele hoy. Evitá proponer la solución en esta sección.
+      label: Problem
+      description: What hurts today. Avoid proposing the solution here.
     validations:
       required: true
 
   - type: textarea
     id: proposal
     attributes:
-      label: Propuesta
-      description: Qué cambio proponés y qué alternativas consideraste.
+      label: Proposal
+      description: What change you propose and which alternatives you considered.
     validations:
       required: true
 
   - type: dropdown
     id: area
     attributes:
-      label: Área
+      label: Area
       options:
         - Backend (services/*)
         - Shared kernel (packages/*)
         - Frontend
-        - Infraestructura / Terraform
+        - Infrastructure / Terraform
         - CI/CD
-        - Seguridad
-        - Documentación / DX
+        - Security
+        - Documentation / DX
     validations:
       required: true
 
   - type: textarea
     id: impact
     attributes:
-      label: Impacto y riesgos
+      label: Impact and risks
       description: |
-        Coste esperado (FinOps), migración/rollback, cambios de contrato API,
-        impacto en seguridad o en el SLO. Si requiere un ADR, decilo.
+        Expected cost, migration/rollback, API contract changes, security or SLO
+        impact. Say if it needs an ADR.
     validations:
       required: true
 
   - type: checkboxes
     id: dod
     attributes:
-      label: Checklist inicial
+      label: Initial checklist
       options:
-        - label: Revisé issues existentes y no es un duplicado.
+        - label: I searched existing issues and this is not a duplicate.
           required: true
-        - label: El cambio se puede entregar en un PR acotado (o lo dividí).
+        - label: The change can ship in one focused PR (or I split it).
           required: true
-        - label: Si toca seguridad, lo pensé con `docs/security/threat-model.md`.
+        - label: If it touches security, I considered `docs/security/threat-model.md`.
           required: false
