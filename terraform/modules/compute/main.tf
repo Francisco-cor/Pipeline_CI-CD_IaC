@@ -33,7 +33,7 @@ resource "aws_ecr_repository" "services" {
   for_each = toset(local.services)
 
   name                 = "${var.project_name}-${each.key}"
-  image_tag_mutability = "MUTABLE"
+  image_tag_mutability = "IMMUTABLE"
 
   image_scanning_configuration {
     scan_on_push = true
@@ -66,7 +66,7 @@ resource "aws_ecr_lifecycle_policy" "services" {
         description  = "Keep last ${var.ecr_image_retention_count} tagged images for rollback (Fase 7.5)"
         selection = {
           tagStatus     = "tagged"
-          tagPrefixList = ["sha-", "v", "latest"]
+          tagPrefixList = ["sha-", "v"]
           countType     = "imageCountMoreThan"
           countNumber   = var.ecr_image_retention_count
         }
@@ -118,44 +118,6 @@ resource "aws_cloudwatch_log_group" "ecs" {
 }
 
 
-# --- Service Discovery (Cloud Map) � Fase 7.6 ---
-# Private DNS namespace erp.local para http://productos.erp.local:3001 etc.
-# Habilitado solo si var.enable_service_discovery=true (staging/prod).
-# En dev (false) no se crea nada � coste $0. Fase 10 usara esto para
-# desacoplar ordenes->productos via HTTP con circuit breaker en vez de SELECT directo.
-resource "aws_service_discovery_private_dns_namespace" "erp" {
-  count       = var.enable_service_discovery ? 1 : 0
-  name        = "erp.local"
-  description = "Fase 7.6 � Cloud Map private DNS for ${var.project_name} ${var.environment}"
-  vpc         = var.vpc_id
-  tags = {
-    Name = "${var.project_name}-${var.environment}-erp-local"
-  }
-}
-
-resource "aws_service_discovery_service" "services" {
-  for_each = var.enable_service_discovery ? toset(["productos", "ordenes", "stock"]) : toset([])
-
-  name = each.key
-
-  dns_config {
-    namespace_id = aws_service_discovery_private_dns_namespace.erp[0].id
-    dns_records {
-      ttl  = 10
-      type = "A"
-    }
-    routing_policy = "MULTIVALUE"
-  }
-
-  health_check_custom_config {
-    failure_threshold = 1
-  }
-
-  tags = {
-    Name = "${var.project_name}-${var.environment}-${each.key}"
-  }
-}
-
 # --- Multi-container Task Definition ---
 
 locals {
@@ -185,10 +147,11 @@ resource "aws_ecs_task_definition" "app" {
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
 
-  # 0.5 vCPU / 1 GB — fits the six sidecar containers within the initial budget
-  # Fase 10: si enable_alb, podría necesitar más memoria para sidecars adicionales
-  cpu    = 512
-  memory = 1024
+  # 1 vCPU / 2 GB: five Node processes plus nginx and the migrations task.
+  # Per-container memoryReservation values in the template prevent one leaking
+  # service from OOM-killing the whole task.
+  cpu    = 1024
+  memory = 2048
 
   execution_role_arn = var.task_execution_role_arn
   task_role_arn      = var.task_role_arn
@@ -199,9 +162,12 @@ resource "aws_ecs_task_definition" "app" {
     environment    = var.environment
     db_secret_arn  = var.db_secret_arn
     jwt_secret_arn = var.jwt_secret_arn
-    auth_enabled   = var.environment == "dev" ? "false" : "true"
-    log_group      = aws_cloudwatch_log_group.ecs.name
-    region         = data.aws_region.current.name
+    # Never ship a reachable environment with authentication disabled, even
+    # the public-IP FinOps dev mode. Local compose keeps AUTH_ENABLED=false.
+    auth_enabled = "true"
+    cors_origin  = var.cors_origin
+    log_group    = aws_cloudwatch_log_group.ecs.name
+    region       = data.aws_region.current.name
     # Fase 10 envs
     redis_url        = var.redis_url
     redis_secret_arn = var.redis_secret_arn
@@ -469,7 +435,7 @@ resource "aws_lb_listener" "https" {
   port              = 443
   protocol          = "HTTPS"
   certificate_arn   = var.acm_certificate_arn
-  ssl_policy        = "ELBSecurityPolicy-TLS-1-2-2017-01"
+  ssl_policy        = "ELBSecurityPolicy-TLS13-1-2-2021-06"
 
   default_action {
     type             = "forward"

@@ -30,7 +30,12 @@ variable "aws_region" {
 }
 
 variable "github_repo" {
-  description = "GitHub repository allowed to assume the role, as owner/repo."
+  description = "GitHub repository allowed to assume the role, as owner/repo (for example acme/my-platform). Required: a default would trust the author's repository in every fork."
   type        = string
-  default     = "Francisco-cor/Pipeline_CI-CD_IaC"
+  nullable    = false
+
+  validation {
+    condition     = can(regex("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", var.github_repo))
+    error_message = "github_repo must use the owner/repository format."
+  }
 }

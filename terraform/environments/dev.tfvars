@@ -12,7 +12,6 @@ db_name     = "erpdb"
 db_username = "erpadmin"
 app_port    = 3000
 
-github_repo = "Francisco-cor/Pipeline_CI-CD_IaC"
 alert_email = ""
 # Optional HTTPS paging/chat relay. Leave empty until a PagerDuty/Opsgenie or
 # SNS-to-Slack relay endpoint exists; it must auto-confirm the SNS handshake.
@@ -26,7 +25,6 @@ cost_center        = "engineering-dev"
 # Fase 7 toggles — dev mantiene FinOps $0
 enable_nat_gateway         = false
 enable_deletion_protection = false
-enable_service_discovery   = false
 
 # ECR mantiene al menos 5 imágenes para rollback (Fase 7.5)
 ecr_image_retention_count = 5

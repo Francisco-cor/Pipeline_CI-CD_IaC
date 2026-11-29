@@ -222,10 +222,10 @@ module "compute" {
   # guards require private subnets behind an ALB with no public task IP.
   subnet_ids       = var.enable_nat_gateway ? module.networking.private_subnet_ids : module.networking.public_subnet_ids
   sg_app_id        = module.networking.sg_app_id
+  cors_origin      = var.cors_origin
   vpc_id           = module.networking.vpc_id
   assign_public_ip = !var.enable_nat_gateway
 
-  enable_service_discovery  = var.enable_service_discovery
   ecr_image_retention_count = var.ecr_image_retention_count
 
   # Fase 10 toggles

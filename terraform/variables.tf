@@ -46,12 +46,6 @@ variable "app_port" {
   default     = 3000
 }
 
-variable "github_repo" {
-  description = "GitHub repository in owner/name format (e.g. 'acme/erp-pipeline'). Used in the OIDC trust policy to scope which repository can assume the GitHub Actions IAM role."
-  type        = string
-  default     = ""
-}
-
 variable "owner" {
   description = "Team or person accountable for the environment's resources. Applied as the Owner tag so cost reports and incident routing have an accountable owner."
   type        = string
@@ -73,6 +67,12 @@ variable "monthly_budget_usd" {
     condition     = var.monthly_budget_usd > 0
     error_message = "monthly_budget_usd must be greater than zero."
   }
+}
+
+variable "cors_origin" {
+  description = "Comma-separated allowed browser origins for the API (CORS_ORIGIN). Empty keeps the fail-closed production policy."
+  type        = string
+  default     = ""
 }
 
 variable "alert_email" {
@@ -108,12 +108,6 @@ variable "enable_deletion_protection" {
   default     = null
 }
 
-variable "enable_service_discovery" {
-  description = "Create Cloud Map private DNS namespace erp.local for service-to-service HTTP (productos.erp.local). Prepares Fase 10 decoupling."
-  type        = bool
-  default     = false
-}
-
 variable "ecr_image_retention_count" {
   description = "Number of tagged ECR images to keep for rollback (Fase 7.5). Antes 1 era peligroso; 5 permite rollback a 4 versiones previas."
   type        = number
@@ -135,9 +129,17 @@ variable "enable_alb" {
 }
 
 variable "acm_certificate_arn" {
-  description = "Fase 10.4 — ACM certificate ARN para HTTPS listener (443). Vacio = solo HTTP 80. Setear cuando enable_alb=true y dominio configurado."
+  description = "ACM certificate ARN for the HTTPS listener. Empty allows an HTTP-only ALB in non-production; production guards require a real certificate."
   type        = string
   default     = ""
+
+  validation {
+    condition = (
+      var.acm_certificate_arn == "" ||
+      can(regex("^arn:aws:acm:[a-z0-9-]+:[0-9]{12}:certificate/[A-Za-z0-9-]+$", var.acm_certificate_arn))
+    )
+    error_message = "acm_certificate_arn must be empty or a valid ACM certificate ARN in the deployment region."
+  }
 }
 
 variable "enable_autoscaling" {

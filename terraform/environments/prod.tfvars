@@ -11,7 +11,6 @@ db_name     = "erpdb"
 db_username = "erpadmin"
 app_port    = 3000
 
-github_repo = "Francisco-cor/Pipeline_CI-CD_IaC"
 # REQUIRED before a prod apply: set the on-call mailbox. The configuration
 # guard rejects empty values and example.com/org/net. SNS sends a subscription
 # confirmation email that must be clicked before alarm notifications arrive.
@@ -28,7 +27,6 @@ cost_center        = "engineering-prod"
 # Prod: seguridad y alta disponibilidad (ver ADR-001)
 enable_nat_gateway         = true # production boundary: ECS/RDS private + NAT per AZ
 enable_deletion_protection = true
-enable_service_discovery   = true
 
 ecr_image_retention_count = 5
 
