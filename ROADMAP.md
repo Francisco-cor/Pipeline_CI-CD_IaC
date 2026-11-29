@@ -20,7 +20,6 @@ issues, security reports and real deployment needs.
   single-tenancy per deployment ([ADR-008](docs/adr/ADR-008-single-tenancy.md)).
   RLS, tenant columns and per-transaction `SET LOCAL` are the prerequisites if a
   superseding ADR ever adopts it.
-- Order line items with unit-price snapshots and enforced totals.
 - A dedicated teardown/apply IAM role for the trusted Terraform plan, separate
   from the deploy role.
 - Automated secret rotation (Secrets Manager/Lambda) for RDS and JWT keys.

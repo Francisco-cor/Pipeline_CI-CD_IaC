@@ -48,9 +48,12 @@ Zod schemas live in `packages/shared/src/validate.js`.
 - `POST /productos`: `nombre` 1–255, `precio` 0..99999999.99, optional initial
   `stock` (0..2147483647). Opening stock is written as a ledger movement.
 - `PUT /productos/:id`: only `nombre` and `precio`. Stock is never editable here.
-- `POST /ordenes`: `producto_id`, `cantidad` 1..2147483647; `total` is advisory
-  and ignored. The server computes `precio * cantidad` and reserves stock in the
-  same transaction.
+- `POST /ordenes`: send `items: [{ producto_id, cantidad }]` (preferred) or the
+  legacy `producto_id` + `cantidad` pair; `cantidad` is 1..2147483647 and
+  duplicate products are merged. `total` is advisory and ignored: the server
+  locks each product, snapshots its unit price into `orden_items`, computes each
+  subtotal and reserves stock in the same transaction. The database rejects any
+  later total/item edit that does not match `SUM(subtotal)`.
 - `POST /stock`: `producto_id`, `cantidad`, `tipo` in `entrada|salida`.
 
 A validation failure returns `400 VALIDATION_ERROR` with
@@ -132,8 +135,11 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:80/api/v1/productos
 
 - `POST /productos` with initial stock inserts an `entrada` and publishes
   `stock.actualizado` in the same transaction.
-- `POST /ordenes` locks the product row, checks availability, inserts the order
-  and a `salida`, and commits both events. A 201 means stock was reserved once.
+- `POST /ordenes` locks each product row (sorted by `producto_id`), checks
+  availability, inserts the order, one `orden_items` line per product with the
+  unit-price snapshot, one `salida` per line and the outbox events, then commits
+  atomically. A 201 means stock was reserved once and the total matches the
+  items.
 - `POST /stock` is the manual adjustment path; it is idempotent and invalidates
   the product cache.
 - `PUT /productos/:id` never changes stock. Editing a movement is rejected by a

@@ -213,8 +213,8 @@ deploy time. The ECS deployment circuit breaker rolls back unhealthy revisions.
    optional and disabled by default in dev.
 6. Review `docs/security/threat-model.md` and the residual risks before exposing
    real data. The reference is deliberately single-tenant per deployment
-   ([ADR-008](docs/adr/ADR-008-single-tenancy.md)); tenant isolation and order
-   line items are documented as future work.
+   ([ADR-008](docs/adr/ADR-008-single-tenancy.md)); tenant isolation remains
+   future work.
 
 The domain vocabulary is Spanish (`productos`, `ordenes`, `movimientos_stock`)
 while the API/errors/docs are English. That is an intentional example; rename

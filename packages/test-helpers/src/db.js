@@ -8,6 +8,7 @@
 const ALLOWED_TABLES = new Set([
   'productos',
   'ordenes',
+  'orden_items',
   'movimientos_stock',
   'outbox_events',
   'inbox_events',

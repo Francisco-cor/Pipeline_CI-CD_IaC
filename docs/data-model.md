@@ -10,6 +10,8 @@ index builds).
 ```mermaid
 erDiagram
     productos ||--o{ ordenes : "producto_id"
+    productos ||--o{ orden_items : "producto_id"
+    ordenes ||--o{ orden_items : "orden_id"
     productos ||--o{ movimientos_stock : "producto_id"
     productos {
         int id PK
@@ -27,6 +29,15 @@ erDiagram
         varchar estado
         timestamptz created_at
         timestamptz updated_at
+    }
+    orden_items {
+        bigint id PK
+        int orden_id FK
+        int producto_id FK
+        int cantidad
+        numeric precio_unitario
+        numeric subtotal
+        timestamptz created_at
     }
     movimientos_stock {
         int id PK
@@ -112,10 +123,27 @@ erDiagram
   `total NUMERIC(10,2) CHECK >=0`, `estado IN ('pendiente','procesada','cancelada')`
   default `pendiente`, `created_at`, `updated_at` (`004`).
 - Indexes: `producto_id`, `estado`, `(created_at, id)`.
-- The API computes `total = precio * cantidad` and inserts `estado='procesada'`.
-  The client `total` is advisory and ignored. There are no line items or
-  price snapshots yet; this is a deliberate small reference domain, listed as
-  future work in `ROADMAP.md`.
+- `producto_id` and `cantidad` are the legacy first-line summary kept for the
+  BFF and older clients. The authoritative contents are in
+  `orden_items` (`018`); `POST /ordenes` accepts `items[]` or the legacy pair.
+- The server locks each product, snapshots its price, computes the subtotals and
+  inserts `estado='procesada'` in one transaction. The client `total` is
+  advisory and ignored.
+
+### orden_items (`018`)
+
+- `orden_id FK ordenes(id) ON DELETE CASCADE`, `producto_id FK productos(id)`,
+  `cantidad CHECK >0`, `precio_unitario NUMERIC(10,2)` (snapshot at order time),
+  `subtotal NUMERIC(12,2)`, `created_at`.
+- Unique `(orden_id, producto_id)`: the API merges duplicate products into one
+  line; indexes on `orden_id` and `producto_id`.
+- Backfill for orders created before `018` derives the unit price from the stored
+  total (`ROUND(total / cantidad, 2)`) and keeps `subtotal = total`, so existing
+  totals remain exact even when the division has rounding.
+- Totals are enforced in the database: a deferred constraint trigger rejects any
+  item insert/update/delete that leaves `SUM(subtotal) <> ordenes.total`, and a
+  `BEFORE UPDATE OF total` trigger rejects a direct total edit that does not
+  match the items.
 
 ### movimientos_stock
 
@@ -175,7 +203,8 @@ erDiagram
 ### updated_at (`002`, `004`)
 
 `set_updated_at()` sets `NEW.updated_at = NOW()` on `BEFORE UPDATE` for
-`productos`, `ordenes` and `movimientos_stock`.
+`productos`, `ordenes` and `movimientos_stock`. `017` re-creates these triggers
+with a `tgrelid` check for the same multi-schema reason as `016`.
 
 ### Stock invariant (`005`, `012`, `016`)
 
@@ -193,6 +222,15 @@ erDiagram
   `tgrelid` check, matching `012`.
 
 The application maps the trigger exception to `409 STOCK_CONFLICT`.
+
+### Order totals (`018`)
+
+`enforce_orden_items_total()` is a `DEFERRABLE INITIALLY DEFERRED` constraint
+trigger on `orden_items`; at commit it compares `SUM(subtotal)` with the order
+total and raises otherwise. `check_orden_total_matches_items()` is a
+`BEFORE UPDATE OF total` trigger on `ordenes` for direct edits. The service
+still computes the total from the locked prices; the triggers make the database
+the final authority.
 
 ### Opening balances (`013`)
 
@@ -215,23 +253,26 @@ HAVING p.stock <> COALESCE(SUM(CASE WHEN m.tipo = 'entrada' THEN m.cantidad ELSE
 
 ## Migrations
 
-| File                               | Description                                                        |
-| ---------------------------------- | ------------------------------------------------------------------ |
-| `001_initial.sql`                  | Core tables, FKs, CHECKs and basic indexes                         |
-| `002_updated_at_trigger.sql`       | `set_updated_at()` + products trigger                              |
-| `003_industrial_bom_seed.sql`      | Demo catalog seed (remove for a real deployment)                   |
-| `004_updated_at_ordenes_stock.sql` | `updated_at` + triggers on orders/stock                            |
-| `005_stock_invariant.sql`          | Stock ledger trigger                                               |
-| `006_trigram_search.sql`           | `pg_trgm`, GIN, price/stock/state indexes, conditional unique name |
-| `007_additional_bom_seed.sql`      | Additional demo catalog rows                                       |
-| `008_outbox_inbox.sql`             | Transactional outbox/inbox                                         |
-| `009_idempotency_keys.sql`         | Idempotency table and unique key                                   |
-| `010_pagination_indexes.sql`       | Composite `(created_at, id)` indexes                               |
-| `011_audit_log.sql`                | Audit trail                                                        |
-| `012_stock_append_only.sql`        | Reject `UPDATE movimientos_stock`                                  |
-| `013_opening_stock_ledger.sql`     | Backfill opening balances + events                                 |
-| `014_idempotency_principal.sql`    | Principal-scoped keys, leases                                      |
-| `015_outbox_dead_letter.sql`       | Terminal `dead_at` state                                           |
+| File                                    | Description                                                        |
+| --------------------------------------- | ------------------------------------------------------------------ |
+| `001_initial.sql`                       | Core tables, FKs, CHECKs and basic indexes                         |
+| `002_updated_at_trigger.sql`            | `set_updated_at()` + products trigger                              |
+| `003_industrial_bom_seed.sql`           | Demo catalog seed (remove for a real deployment)                   |
+| `004_updated_at_ordenes_stock.sql`      | `updated_at` + triggers on orders/stock                            |
+| `005_stock_invariant.sql`               | Stock ledger trigger                                               |
+| `006_trigram_search.sql`                | `pg_trgm`, GIN, price/stock/state indexes, conditional unique name |
+| `007_additional_bom_seed.sql`           | Additional demo catalog rows                                       |
+| `008_outbox_inbox.sql`                  | Transactional outbox/inbox                                         |
+| `009_idempotency_keys.sql`              | Idempotency table and unique key                                   |
+| `010_pagination_indexes.sql`            | Composite `(created_at, id)` indexes                               |
+| `011_audit_log.sql`                     | Audit trail                                                        |
+| `012_stock_append_only.sql`             | Reject `UPDATE movimientos_stock`                                  |
+| `013_opening_stock_ledger.sql`          | Backfill opening balances + events                                 |
+| `014_idempotency_principal.sql`         | Principal-scoped keys, leases                                      |
+| `015_outbox_dead_letter.sql`            | Terminal `dead_at` state                                           |
+| `016_stock_trigger_per_table.sql`       | Stock triggers scoped by table for multi-schema databases          |
+| `017_updated_at_triggers_per_table.sql` | `updated_at` triggers scoped by table                              |
+| `018_order_items.sql`                   | Line items, unit-price snapshots, enforced totals                  |
 
 `migrations/run.js` is the only supported runner. It sets a connect timeout,
 retries connection and advisory lock acquisition, pins `search_path`, applies

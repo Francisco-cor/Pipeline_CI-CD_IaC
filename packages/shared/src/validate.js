@@ -33,12 +33,41 @@ const productoUpdateSchema = z.object({
 // Kept as a compatibility alias for callers that only create products.
 const productoSchema = productoCreateSchema;
 
-const ordenSchema = z.object({
+const ordenItemSchema = z.object({
   producto_id: z.coerce.number().int().positive().max(MAX_INT),
   cantidad: cantidadSchema,
-  // Advisory only: the server computes total from productos.precio * cantidad.
-  total: z.coerce.number().finite().min(0).max(MAX_MONEY).optional(),
 });
+
+// Accepts the legacy single-product shape and the line-items shape:
+//   { producto_id, cantidad } or { items: [{ producto_id, cantidad }] }
+const ordenSchema = z
+  .object({
+    items: z.array(ordenItemSchema).min(1).max(50).optional(),
+    producto_id: z.coerce.number().int().positive().max(MAX_INT).optional(),
+    cantidad: cantidadSchema.optional(),
+    // Advisory only: the server computes the total from the locked product
+    // prices and the unit-price snapshots it stores in orden_items.
+    total: z.coerce.number().finite().min(0).max(MAX_MONEY).optional(),
+  })
+  .superRefine((value, ctx) => {
+    const hasItems = Array.isArray(value.items) && value.items.length > 0;
+    if (hasItems) return;
+    if (value.producto_id === undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['items'],
+        message: 'provide items[] or producto_id + cantidad',
+      });
+      return;
+    }
+    if (value.cantidad === undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['cantidad'],
+        message: 'cantidad is required when producto_id is used',
+      });
+    }
+  });
 
 const stockSchema = z.object({
   producto_id: z.coerce.number().int().positive().max(MAX_INT),

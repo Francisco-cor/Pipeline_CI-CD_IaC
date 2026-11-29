@@ -317,3 +317,103 @@ describe('Ordenes API — resource, BFF and diagnostics', () => {
     expect(metrics.status).toBe(200);
   });
 });
+
+describe('Ordenes API — line items and price snapshots', () => {
+  async function createProducto(precio, stock) {
+    const producto = await seedProducto(
+      pool,
+      productoFactory({
+        nombre: `item-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        precio,
+        stock,
+      })
+    );
+    return producto;
+  }
+
+  it('creates a multi-product order and snapshots the unit prices', async () => {
+    const teclado = await createProducto(10.5, 10);
+    const mouse = await createProducto(3.25, 10);
+
+    const res = await request(app)
+      .post('/ordenes')
+      .send({
+        items: [
+          { producto_id: teclado.id, cantidad: 2 },
+          { producto_id: mouse.id, cantidad: 4 },
+        ],
+        // Still advisory: the server must derive 21.00 + 13.00.
+        total: 0.01,
+      });
+
+    expect(res.status).toBe(201);
+    expect(Number(res.body.data.total)).toBe(34);
+    expect(res.body.data.items).toHaveLength(2);
+
+    const keyboardItem = res.body.data.items.find(item => item.producto_id === teclado.id);
+    expect(Number(keyboardItem.precio_unitario)).toBe(10.5);
+    expect(Number(keyboardItem.subtotal)).toBe(21);
+
+    const plain = await request(app).get(`/ordenes/${res.body.data.id}`);
+    expect(plain.status).toBe(200);
+    expect(plain.body.data.items).toHaveLength(2);
+
+    // A later catalog change must not rewrite the order.
+    await pool.query('UPDATE productos SET precio = 99 WHERE id = $1', [teclado.id]);
+    const reread = await request(app).get(`/ordenes/${res.body.data.id}`);
+    expect(Number(reread.body.data.total)).toBe(34);
+    expect(
+      Number(reread.body.data.items.find(item => item.producto_id === teclado.id).precio_unitario)
+    ).toBe(10.5);
+  });
+
+  it('merges duplicate products into one line and one stock movement', async () => {
+    const producto = await createProducto(5, 10);
+
+    const res = await request(app)
+      .post('/ordenes')
+      .send({
+        items: [
+          { producto_id: producto.id, cantidad: 1 },
+          { producto_id: producto.id, cantidad: 2 },
+        ],
+      });
+
+    expect(res.status).toBe(201);
+    expect(res.body.data.items).toHaveLength(1);
+    expect(res.body.data.items[0].cantidad).toBe(3);
+    expect(Number(res.body.data.total)).toBe(15);
+
+    const { rows } = await pool.query('SELECT stock FROM productos WHERE id = $1', [producto.id]);
+    expect(rows[0].stock).toBe(7);
+  });
+
+  it('rejects an empty items array and an item without quantity', async () => {
+    const empty = await request(app).post('/ordenes').send({ items: [] });
+    expect(empty.status).toBe(400);
+    expect(empty.body.error.code).toBe('VALIDATION_ERROR');
+
+    const producto = await createProducto(5, 10);
+    const missing = await request(app)
+      .post('/ordenes')
+      .send({ items: [{ producto_id: producto.id }] });
+    expect(missing.status).toBe(400);
+  });
+
+  it('rejects direct total or item edits that break the enforced sum', async () => {
+    const producto = await createProducto(4, 10);
+    const res = await request(app)
+      .post('/ordenes')
+      .send({ items: [{ producto_id: producto.id, cantidad: 2 }] });
+    expect(res.status).toBe(201);
+    const ordenId = res.body.data.id;
+
+    await expect(
+      pool.query('UPDATE ordenes SET total = total + 1 WHERE id = $1', [ordenId])
+    ).rejects.toThrow(/does not match items total/);
+
+    await expect(
+      pool.query('UPDATE orden_items SET subtotal = subtotal + 1 WHERE orden_id = $1', [ordenId])
+    ).rejects.toThrow(/does not match items total/);
+  });
+});

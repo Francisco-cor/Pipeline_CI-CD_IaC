@@ -527,28 +527,64 @@ components:
         page: { type: integer }
         limit: { type: integer }
 
+    OrdenItem:
+      type: object
+      properties:
+        id: { type: integer }
+        orden_id: { type: integer }
+        producto_id: { type: integer }
+        cantidad: { type: integer, minimum: 1 }
+        precio_unitario:
+          type: string
+          example: '10.50'
+          description: Unit price charged at order time (catalog changes never rewrite it).
+        subtotal: { type: string, example: '21.00' }
+        created_at: { type: string, format: date-time }
     Orden:
       type: object
       properties:
         id: { type: integer }
-        producto_id: { type: integer }
-        cantidad: { type: integer, minimum: 1 }
+        producto_id:
+          type: integer
+          description: Legacy first-line product for the BFF and older clients.
+        cantidad:
+          type: integer
+          minimum: 1
+          description: Legacy first-line quantity.
         total: { type: string, example: '100.00' }
         estado: { type: string, enum: [pendiente, procesada, cancelada] }
         created_at: { type: string, format: date-time }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/OrdenItem' }
     OrdenInput:
       type: object
-      required: [producto_id, cantidad]
+      description: >-
+        Either items[] (preferred) or the legacy producto_id + cantidad pair.
+        Duplicate products are merged; the server ignores the client total.
       properties:
+        items:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            type: object
+            required: [producto_id, cantidad]
+            properties:
+              producto_id: { type: integer, minimum: 1 }
+              cantidad: { type: integer, minimum: 1 }
         producto_id: { type: integer, minimum: 1 }
         cantidad: { type: integer, minimum: 1 }
         total:
           type: number
           minimum: 0
           description: >-
-            Advisory only. The server computes the authoritative total from
-            productos.precio * cantidad and reserves stock in the same
-            transaction; the 201 means the reservation already committed.
+            Advisory only. The server locks each product, snapshots its price
+            into orden_items and computes the authoritative total; the 201
+            means stock and totals committed atomically.
+      anyOf:
+        - required: [items]
+        - required: [producto_id, cantidad]
     PaginatedOrdenes:
       type: object
       properties:

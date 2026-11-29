@@ -26,6 +26,35 @@ const router = express.Router();
 
 // Keep the computed total inside ordenes.total NUMERIC(10,2).
 const MAX_TOTAL = 99999999.99;
+const MAX_ORDER_ITEMS = 50;
+
+// Legacy clients send {producto_id, cantidad}; the line-items API sends
+// {items:[{producto_id, cantidad}]}. Merge duplicated products so each product
+// is locked once and the stock check sees the real total quantity.
+function normalizeOrderItems(body) {
+  const raw =
+    Array.isArray(body.items) && body.items.length > 0
+      ? body.items
+      : [{ producto_id: body.producto_id, cantidad: body.cantidad }];
+
+  const merged = new Map();
+  for (const item of raw) {
+    const productoId = Number(item.producto_id);
+    const cantidad = Number(item.cantidad);
+    const next = (merged.get(productoId) || 0) + cantidad;
+    if (!Number.isSafeInteger(productoId) || productoId <= 0) {
+      throw new AppError(400, 'VALIDATION_ERROR', 'producto_id must be a positive integer');
+    }
+    if (!Number.isSafeInteger(next) || next < 1 || next > 2147483647) {
+      throw new AppError(400, 'VALIDATION_ERROR', 'quantity exceeds the supported range');
+    }
+    merged.set(productoId, next);
+  }
+
+  return [...merged.entries()]
+    .sort(([left], [right]) => left - right)
+    .map(([producto_id, cantidad]) => ({ producto_id, cantidad }));
+}
 
 // Defensive no-ops: cache invalidation and rollback failures must not mask the
 // real response. Ignored by coverage because they only run on I/O failure.
@@ -143,13 +172,13 @@ router.get('/', authenticate, requireRole(...ROLE_READERS), async (req, res, nex
   }
 });
 
-// POST /ordenes — server-side total + atomic stock reservation.
+// POST /ordenes — server-side totals + atomic stock reservation.
 //
-// Guarantee of the 201: the order row, its `salida` stock movement and the
-// outbox events are committed in one transaction, so a 201 means the stock was
-// reserved exactly once and the order is `procesada`. SQS/outbox is only the
-// downstream integration path; it is not required for stock consistency. If
-// SQS is disabled, the order still succeeds and the event stays in the outbox.
+// Accepts the legacy {producto_id, cantidad} shape or
+// {items:[{producto_id, cantidad}]}. Guarantee of the 201: the order row, one
+// item per product with its unit-price snapshot, the `salida` movements and the
+// outbox events are committed in one transaction. A 201 means the stock was
+// reserved exactly once and the totals match the items at commit time.
 router.post(
   '/',
   authenticate,
@@ -157,75 +186,120 @@ router.post(
   validate(ordenSchema),
   idempotency({ scope: 'ordenes:create', pool }),
   async (req, res, next) => {
-    const client = await pool.connect();
+    let client;
     try {
-      const { producto_id, cantidad } = req.body;
-
-      // Fast existence check (HTTP with circuit breaker, or DB fallback). The
-      // transaction below re-reads and locks the row, so this is not authoritative.
-      const exists = await verifyProductoExists(producto_id, req.id, req.headers.authorization);
-      if (!exists) {
-        throw new AppError(404, 'NOT_FOUND', `producto ${producto_id} not found`);
-      }
-
-      await client.query('BEGIN');
-
-      const productResult = await client.query(
-        'SELECT id, precio, stock FROM productos WHERE id = $1 FOR UPDATE',
-        [producto_id]
-      );
-      if (productResult.rows.length === 0) {
-        throw new AppError(404, 'NOT_FOUND', `producto ${producto_id} not found`);
-      }
-
-      const producto = productResult.rows[0];
-      if (producto.stock < cantidad) {
+      const items = normalizeOrderItems(req.body);
+      if (items.length > MAX_ORDER_ITEMS) {
         throw new AppError(
-          409,
-          'STOCK_CONFLICT',
-          `stock insuficiente para producto ${producto_id}: stock=${producto.stock} cantidad=${cantidad}`
+          400,
+          'VALIDATION_ERROR',
+          `an order supports at most ${MAX_ORDER_ITEMS} distinct products`
         );
       }
 
-      // The client-provided total is advisory and ignored: pricing is authoritative.
-      const total = Math.round(Number(producto.precio) * cantidad * 100) / 100;
-      if (total > MAX_TOTAL) {
-        throw new AppError(400, 'VALIDATION_ERROR', 'order total exceeds the supported range');
+      // Fast existence check (HTTP with circuit breaker, or DB fallback). The
+      // transaction below re-reads and locks each row, so this is not
+      // authoritative; it gives a clean 404 before opening the transaction.
+      for (const item of items) {
+        // eslint-disable-next-line no-await-in-loop
+        const exists = await verifyProductoExists(
+          item.producto_id,
+          req.id,
+          req.headers.authorization
+        );
+        if (!exists) {
+          throw new AppError(404, 'NOT_FOUND', `producto ${item.producto_id} not found`);
+        }
       }
 
-      const { rows } = await client.query(
+      client = await pool.connect();
+      await client.query('BEGIN');
+
+      // The order row exists before its items (orden_items.orden_id is NOT
+      // NULL). The total starts at 0 and is set once every subtotal is known;
+      // the BEFORE UPDATE trigger then verifies it against the inserted items.
+      const first = items[0];
+      const pending = await client.query(
         `INSERT INTO ordenes (producto_id, cantidad, total, estado)
-       VALUES ($1, $2, $3, 'procesada')
-       RETURNING *`,
-        [producto_id, cantidad, total]
+         VALUES ($1, $2, 0, 'pendiente')
+         RETURNING *`,
+        [first.producto_id, first.cantidad]
       );
-      const orden = rows[0];
+      const orden = pending.rows[0];
 
-      // The 005 trigger updates productos.stock from this ledger entry. This is
-      // the single place where an order reserves stock: the SQS consumer must
-      // never insert a second `salida` movement for the same order.
-      const movement = await client.query(
-        `INSERT INTO movimientos_stock (producto_id, cantidad, tipo)
-       VALUES ($1, $2, 'salida')
-       RETURNING *`,
-        [producto_id, cantidad]
+      const lines = [];
+      let total = 0;
+
+      for (const item of items) {
+        // Locks are taken in producto_id order (normalizeOrderItems sorts) so
+        // concurrent multi-line orders cannot deadlock.
+        // eslint-disable-next-line no-await-in-loop
+        const productResult = await client.query(
+          'SELECT id, precio, stock FROM productos WHERE id = $1 FOR UPDATE',
+          [item.producto_id]
+        );
+        if (productResult.rows.length === 0) {
+          throw new AppError(404, 'NOT_FOUND', `producto ${item.producto_id} not found`);
+        }
+
+        const producto = productResult.rows[0];
+        if (producto.stock < item.cantidad) {
+          throw new AppError(
+            409,
+            'STOCK_CONFLICT',
+            `stock insuficiente para producto ${item.producto_id}: stock=${producto.stock} cantidad=${item.cantidad}`
+          );
+        }
+
+        const precioUnitario = Number(producto.precio);
+        const subtotal = Math.round(precioUnitario * item.cantidad * 100) / 100;
+        total = Math.round((total + subtotal) * 100) / 100;
+        if (total > MAX_TOTAL) {
+          throw new AppError(400, 'VALIDATION_ERROR', 'order total exceeds the supported range');
+        }
+
+        // The 005/016 trigger updates productos.stock from this ledger entry.
+        // This is the single place where an order reserves stock.
+        // eslint-disable-next-line no-await-in-loop
+        const movement = await client.query(
+          `INSERT INTO movimientos_stock (producto_id, cantidad, tipo)
+           VALUES ($1, $2, 'salida')
+           RETURNING *`,
+          [item.producto_id, item.cantidad]
+        );
+
+        // eslint-disable-next-line no-await-in-loop
+        const inserted = await client.query(
+          `INSERT INTO orden_items
+             (orden_id, producto_id, cantidad, precio_unitario, subtotal)
+           VALUES ($1, $2, $3, $4, $5)
+           RETURNING *`,
+          [orden.id, item.producto_id, item.cantidad, precioUnitario, subtotal]
+        );
+        lines.push(inserted.rows[0]);
+
+        // eslint-disable-next-line no-await-in-loop
+        await enqueueStockActualizado(client, movement.rows[0]);
+      }
+
+      const finalized = await client.query(
+        `UPDATE ordenes SET total = $1, estado = 'procesada' WHERE id = $2 RETURNING *`,
+        [total, orden.id]
       );
+      const data = { ...finalized.rows[0], items: lines };
 
-      // The order and its events are committed atomically. SQS delivery is
-      // delegated to the durable outbox relay after this transaction commits.
-      await enqueueOrdenCreada(client, orden);
-      await enqueueStockActualizado(client, movement.rows[0]);
+      await enqueueOrdenCreada(client, data);
       await client.query('COMMIT');
 
       cache.del('productos:list:*').catch(ignoreError);
-      cache.del(`productos:id:${producto_id}`).catch(ignoreError);
+      for (const item of items) cache.del(`productos:id:${item.producto_id}`).catch(ignoreError);
 
-      res.status(201).json({ data: orden });
+      res.status(201).json({ data });
     } catch (err) {
-      await client.query('ROLLBACK').catch(ignoreError);
+      if (client) await client.query('ROLLBACK').catch(ignoreError);
       next(err);
     } finally {
-      client.release();
+      if (client) client.release();
     }
   }
 );
@@ -245,7 +319,11 @@ router.get('/:id', authenticate, requireRole(...ROLE_READERS), async (req, res, 
     }
     const { rows } = await pool.query('SELECT * FROM ordenes WHERE id = $1', [id]);
     if (rows.length === 0) throw new AppError(404, 'NOT_FOUND', `orden ${id} not found`);
-    const orden = rows[0];
+    const { rows: itemRows } = await pool.query(
+      'SELECT * FROM orden_items WHERE orden_id = $1 ORDER BY id',
+      [id]
+    );
+    const orden = { ...rows[0], items: itemRows };
 
     // BFF aggregation: ?include=producto → fetch producto via HTTP circuit breaker (Fase 10.1) + embed
     const include = String(req.query.include || '').toLowerCase();
