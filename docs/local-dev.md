@@ -12,9 +12,14 @@ Run the whole stack with Docker Compose. No AWS account is required.
 
 ```bash
 cp .env.example .env
+make doctor      # node, Docker, .env, RDS CA, ports and disk preflight
 make setup       # npm ci + postgres healthy + migrations
 make dev         # compose with hot reload
 ```
+
+`make doctor` exits non-zero when a hard requirement is missing (Node < 24.15,
+Docker daemon down, incoherent auth configuration, invalid CA bundle). Busy
+ports are warnings: the stack may already be running.
 
 `make setup` installs the workspace, starts only PostgreSQL and applies the
 migrations. `make dev` builds the services with `INSTALL_DEV=true` (so nodemon

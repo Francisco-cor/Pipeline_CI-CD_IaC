@@ -3,11 +3,12 @@
 # Fase 2: agrega atajos para compose, lint, test, format
 # Uso: make help
 
-.PHONY: help setup hooks dev dev-detached prod down logs ps test test-unit lint lint-fix format format-check docs-links commitlint nuke clean verify verify-full tf-fmt tf-validate tf-lint tf-checkov tf-plan-dev tf-plan-prod sec-scan
+.PHONY: help doctor setup hooks dev dev-detached prod down logs ps test test-unit lint lint-fix format format-check docs-links commitlint nuke clean verify verify-full tf-fmt tf-validate tf-lint tf-checkov tf-plan-dev tf-plan-prod sec-scan
 
 # Por defecto muestra ayuda
 help:
 	@echo "ERP Pipeline — targets:"
+	@echo "  make doctor         - preflight: node, docker, .env, RDS CA, ports and disk"
 	@echo "  make setup          - npm ci + .env + postgres healthy + migrations (bootstrap local)"
 	@echo "  make hooks          - activa .githooks (pre-commit: prettier/eslint/terraform fmt)"
 	@echo "  make dev            - docker compose up --build (con hot-reload via override)"
@@ -30,14 +31,17 @@ help:
 	@echo "  make tf-plan-prod   - terraform plan -var-file=environments/prod.tfvars (Fase 7.1)"
 	@echo "  make sec-scan       - gitleaks detect + trivy fs (Fase 6.3)"
 	@echo "  make nuke           - down -v --remove-orphans (borra pgdata)"
-	@echo "  make verify         - lint + format-check + compose config + tf fmt/validate (Fase 7)"
-	@echo "  make verify-full    - verify + docs-links + tests + ledger con postgres real"
+	@echo "  make verify         - lint + format-check + migration lint + compose + tf fmt/validate (Fase 7)"
+	@echo "  make verify-full    - verify + docs-links + tests + ledger + data-model con postgres real"
 	@echo ""
 	@echo "Node 24.15+ (nvm use / asdf install). Ver CONTRIBUTING.md."
 
 # ---------------------------------------------------------------------------
 # Bootstrap (una vez por clone)
 # ---------------------------------------------------------------------------
+doctor:
+	bash scripts/doctor.sh
+
 setup:
 	@test -f .env || (cp .env.example .env && echo "setup: created .env from .env.example")
 	npm ci
@@ -87,10 +91,10 @@ lint-fix:
 	npm run lint:fix
 
 format:
-	npx prettier --write "services/*/src/**/*.js" "packages/*/src/**/*.js" "migrations/**/*.js" "*.js" "*.json" "*.md"
+	npx prettier --write "services/*/src/**/*.js" "packages/*/src/**/*.js" "migrations/**/*.js" "scripts/**/*.js" "*.js" "*.json" "*.md"
 
 format-check:
-	npx prettier --check "services/*/src/**/*.js" "packages/*/src/**/*.js" "migrations/**/*.js" "*.js" "*.json" "*.md"
+	npx prettier --check "services/*/src/**/*.js" "packages/*/src/**/*.js" "migrations/**/*.js" "scripts/**/*.js" "*.js" "*.json" "*.md"
 
 test:
 	npm run test --workspaces --if-present
@@ -139,6 +143,8 @@ sec-scan:
 # ---------------------------------------------------------------------------
 verify: lint format-check
 	bash scripts/check-rds-ca.sh
+	node scripts/check-migrations.js
+	node --test scripts/__tests__/
 	docker compose config -q && echo "compose config: ok"
 	terraform -chdir=terraform fmt -check -recursive && echo "terraform fmt: ok" || (echo "terraform fmt: run 'make tf-fmt'" && exit 1)
 	terraform -chdir=terraform init -backend=false -input=false >/dev/null && terraform -chdir=terraform validate -no-color && echo "terraform validate: ok"
@@ -156,4 +162,7 @@ verify-full: verify docs-links
 	@set -a; [ -f .env ] && . ./.env; set +a; \
 	  DATABASE_URL="postgresql://$${POSTGRES_USER:-erpadmin}:$${POSTGRES_PASSWORD:-test_password}@localhost:$${POSTGRES_PORT:-5432}/$${POSTGRES_DB:-erpdb}" \
 	  node scripts/check-stock-ledger.js
-	@echo "verify-full: ok — lint + format + compose + tf + docs-links + tests + ledger"
+	@set -a; [ -f .env ] && . ./.env; set +a; \
+	  DATABASE_URL="postgresql://$${POSTGRES_USER:-erpadmin}:$${POSTGRES_PASSWORD:-test_password}@localhost:$${POSTGRES_PORT:-5432}/$${POSTGRES_DB:-erpdb}" \
+	  node scripts/check-data-model.js
+	@echo "verify-full: ok — lint + format + compose + tf + docs-links + tests + ledger + data-model"

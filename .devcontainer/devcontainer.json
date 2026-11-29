@@ -1,0 +1,33 @@
+{
+  "name": "ERP Pipeline (Node 24, Docker-in-Docker)",
+  "image": "mcr.microsoft.com/devcontainers/javascript-node:24-bookworm",
+  "features": {
+    "ghcr.io/devcontainers/features/docker-in-docker:2": {},
+    "ghcr.io/devcontainers/features/github-cli:1": {},
+    "ghcr.io/devcontainers/features/terraform:1": {}
+  },
+  "forwardPorts": [80, 3001, 3002, 3003, 3004, 5432, 6379, 8080, 16686],
+  "portsAttributes": {
+    "80": { "label": "NGINX edge", "onAutoForward": "notify" },
+    "3001": { "label": "productos", "onAutoForward": "silent" },
+    "3002": { "label": "ordenes", "onAutoForward": "silent" },
+    "3003": { "label": "stock", "onAutoForward": "silent" },
+    "3004": { "label": "gateway/BFF", "onAutoForward": "silent" },
+    "5432": { "label": "PostgreSQL", "onAutoForward": "silent" },
+    "8080": { "label": "frontend dashboard", "onAutoForward": "notify" },
+    "16686": { "label": "Jaeger UI (optional profile)", "onAutoForward": "silent" }
+  },
+  "postCreateCommand": "npm ci --ignore-scripts && (test -f .env || cp .env.example .env)",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "dbaeumer.vscode-eslint",
+        "esbenp.prettier-vscode",
+        "hashicorp.terraform",
+        "ms-azuretools.vscode-docker",
+        "redhat.vscode-yaml"
+      ]
+    }
+  },
+  "remoteUser": "node"
+}

@@ -39,31 +39,52 @@ erDiagram
     outbox_events {
         uuid event_id PK
         varchar event_type
+        varchar aggregate_type
+        bigint aggregate_id
+        varchar dedupe_key
         jsonb payload
         int attempts
+        timestamptz available_at
+        timestamptz locked_at
         timestamptz published_at
+        text last_error
+        timestamptz created_at
         timestamptz dead_at
     }
     inbox_events {
         uuid event_id PK
         varchar event_type
+        timestamptz received_at
         timestamptz processed_at
+        text last_error
     }
     idempotency_keys {
         bigint id PK
         varchar scope
         varchar key
+        char request_hash
+        varchar status
+        int response_status
+        jsonb response_json
+        timestamptz created_at
+        timestamptz updated_at
         text actor_sub
         text tenant_id
+        timestamptz claimed_at
         timestamptz expires_at
     }
     audit_log {
         bigint id PK
+        timestamptz occurred_at
         text actor_sub
+        text actor_role
+        text tenant_id
         varchar action
         varchar resource
+        text resource_id
         int status
-        timestamptz occurred_at
+        varchar request_id
+        jsonb metadata
     }
     schema_migrations {
         text version PK
@@ -115,23 +136,30 @@ erDiagram
 
 ### outbox_events / inbox_events (`008`, `015`)
 
+- `outbox_events` stores the event (`event_type`, `aggregate_type`,
+  `aggregate_id`, `payload`), a unique `dedupe_key`, and the delivery state
+  (`attempts`, `available_at`, `locked_at`, `published_at`, `last_error`).
+  `created_at` is the enqueue time and `dead_at` is terminal.
 - The producer inserts the domain row and its outbox row in one transaction.
   `queue.js` claims pending rows with `FOR UPDATE SKIP LOCKED`, publishes to
   SQS, and sets `published_at`.
 - Retries use exponential backoff. After `OUTBOX_MAX_ATTEMPTS` (default 10),
   `dead_at` marks a terminal failure so the relay stops claiming it; inspect and
   replay it manually.
-- `inbox_events` records `event_id` before the handler commits, making
-  redeliveries harmless. It stores no payload; add one if you need replay
-  evidence.
+- `inbox_events` records `event_id` and `event_type` with `received_at` before
+  the handler commits, making redeliveries harmless; `processed_at` and
+  `last_error` capture the outcome. It stores no payload; add one if you need
+  replay evidence.
 
 ### idempotency_keys (`009`, `014`)
 
 - Unique `(scope, actor_sub, tenant_id, key)`; `request_hash` detects the same
-  key with a different body.
+  key with a different body and `status` is `in_progress` or `completed`.
+- A completed row replays `response_status`/`response_json`; only 2xx responses
+  are stored and 4xx/5xx release the key. `created_at`/`updated_at` track the
+  row lifetime.
 - `claimed_at`/`expires_at` form a lease. An expired `in_progress` row can be
-  taken over by the next request. Only 2xx responses are stored; 4xx/5xx release
-  the key. A cleanup timer deletes expired rows.
+  taken over by the next request. A cleanup timer deletes expired rows.
 - The key is scoped by the JWT `sub`/`tenant_id`, so two callers cannot replay
   each other's response.
 

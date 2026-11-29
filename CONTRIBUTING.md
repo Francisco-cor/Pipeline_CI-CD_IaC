@@ -12,12 +12,17 @@ just for the environment where it was written.
 - **AWS CLI v2** only for manual deploys; CI uses OIDC and no long-lived keys.
 - An editor that respects `.editorconfig` and Prettier.
 
+If you prefer a container, open the repository with the included devcontainer
+(`.devcontainer/devcontainer.json`, Node 24 + Docker-in-Docker + Terraform) and
+run `make doctor` after `npm ci`.
+
 ## Setup
 
 ```bash
 git clone <your-fork-url> microservices-stack
 cd microservices-stack
 cp .env.example .env
+make doctor         # node/docker/.env/RDS CA/ports/disk preflight
 make setup          # npm ci + postgres healthy + migrations
 make hooks          # enable .githooks/pre-commit
 ```

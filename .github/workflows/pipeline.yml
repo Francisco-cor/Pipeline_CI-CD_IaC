@@ -234,7 +234,7 @@ jobs:
         run: npm ci --silent
 
       - name: Prettier check
-        run: npx prettier --check "services/*/src/**/*.js" "packages/*/src/**/*.js" "migrations/**/*.js" "*.js" "*.json" "*.md"
+        run: npx prettier --check "services/*/src/**/*.js" "packages/*/src/**/*.js" "migrations/**/*.js" "scripts/**/*.js" "*.js" "*.json" "*.md"
 
       - name: Summary
         if: always()
@@ -263,6 +263,11 @@ jobs:
         run: |
           shellcheck --version
           shellcheck --severity=error scripts/*.sh .githooks/pre-commit
+
+      - name: Migration lint
+        run: |
+          node scripts/check-migrations.js
+          node --test scripts/__tests__/
 
       - name: Yamllint
         run: |
@@ -610,6 +615,12 @@ jobs:
 
       - name: Run database migrations
         run: node migrations/run.js
+
+      # Every matrix entry has an identical schema after the migrations, but
+      # one check is enough: the document is repo-level, not service-level.
+      - name: Schema matches docs/data-model.md
+        if: matrix.service == 'shared'
+        run: node scripts/check-data-model.js
 
       - name: Test ${{ matrix.service }} (coverage ratchet)
         run: npm test --workspace ${{ matrix.workspace }} -- --coverage --coverageReporters=lcov --coverageReporters=text
