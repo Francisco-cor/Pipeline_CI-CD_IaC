@@ -13,8 +13,8 @@
 const fs = require('fs');
 const path = require('path');
 
-const { Client } = require('pg');
-
+// pg is required lazily so the pure checkSchema tests run in the Ops lint job
+// (no npm install needed there).
 const DOC_PATH = path.join(__dirname, '..', 'docs', 'data-model.md');
 
 function mentions(text, token) {
@@ -23,6 +23,8 @@ function mentions(text, token) {
 }
 
 async function readSchema(connectionString) {
+  // eslint-disable-next-line global-require
+  const { Client } = require('pg');
   const client = new Client({ connectionString, connectionTimeoutMillis: 5000 });
   await client.connect();
   try {
