@@ -114,7 +114,7 @@ terraform -chdir=terraform validate && tflint --chdir=terraform --recursive --fo
 ## Referencias
 
 - `terraform/environments/*.tfvars` + `backend-*.hcl` (Fase 7.1)
-- `terraform/variables.tf:30-60` toggles `enable_nat_gateway/deletion_protection/service_discovery`
+- `terraform/variables.tf:30-60` toggles `enable_nat_gateway/deletion_protection`
 - `terraform/modules/networking/main.tf:104-160` NAT toggle `count` pattern
 - `terraform/modules/compute/main.tf:389` `ignore_changes`
 - `docs/ARCHITECTURE.md:1` mapa de módulos

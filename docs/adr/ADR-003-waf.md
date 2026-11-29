@@ -64,7 +64,7 @@ En ese momento, **WAF (AWS WAFv2)** es la capa adecuada para protección L7 cent
 
 ### 2. ModSecurity en NGINX sidecar (rejected)
 
-- NGINX sidecar ya hace `limit_req` pero ModSecurity añade CPU/mem overhead por task (0.5 vCPU compartido ya ajustado)
+- NGINX sidecar ya hace `limit_req` pero ModSecurity añade CPU/mem overhead por task (1 vCPU compartido ya ajustado)
 - WAF managed es más mantenible y no consume Fargate resources
 
 ### 3. No WAF (rejected para prod)

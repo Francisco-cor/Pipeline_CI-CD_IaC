@@ -16,7 +16,7 @@ Scaffold tenía **API sin contrato** (Fase 3 gap P0): `services/{productos,orden
 
 **OpenAPI 3.1** `docs/openapi.yaml:1` + **versionado `/api/v1` + legacy `/api` compat** + **validación `zod`** + **`AppError` central** + **paginación cursor-like** + **`helmet/cors/compression/request-id`**:
 
-- `docs/openapi.yaml:1` `openapi: 3.1.0` `servers: http://localhost:80` vía NGINX, tags `productos/ordenes/stock/health`, paths `/api/productos`, `/api/v1/productos`, `/api/ordenes`, `/api/v1/ordenes`, `/health/live|ready`, schemas `Producto/Orden/Stock` + `Error {code,message,details,requestId}` + `parameters Page/Limit/Sort` + `responses BadRequest/NotFound/InternalError/HealthOk`. Usado por `docs/api.md:1` + `frontend/app.js` + `docs/interview.md`.
+- `docs/openapi.yaml:1` `openapi: 3.1.0` `servers: http://localhost:80` vía NGINX, tags `productos/ordenes/stock/health`, paths `/api/productos`, `/api/v1/productos`, `/api/ordenes`, `/api/v1/ordenes`, `/health/live|ready`, schemas `Producto/Orden/Stock` + `Error {code,message,details,requestId}` + `parameters Page/Limit/Sort` + `responses BadRequest/NotFound/InternalError/HealthOk`. Usado por `docs/api.md:1` + `frontend/app.js` + `docs/design-faq.md`.
 - `services/productos/src/routes/productos.js:16` + `ordenes.js:40` + `stock.js:39` usan `validate(productoSchema)` `z.object({nombre: string 1-255, precio: coerce.number finite >=0, stock int >=0 default 0})` (`packages/shared/src/validate.js:8` Fase 3.3). Reemplaza `if (!nombre)` + fix falsy `stock ?? 0` (`productos.js:49` Fase 3.4) + `Number(precio)` finite.
 - `packages/shared/src/errors.js:23` `class AppError(statusCode, code, message, details)` + `errorHandler` (log 5xx `logger.error` con `stack` + `requestId`, 4xx `warn`) + `notFoundHandler` → `{ error:{code,message,details,requestId}}` nunca expone pg stack a cliente (Fase 3.6).
 - `GET /productos?` `parsePagination(req)` `?page&limit&sort` (`limit capped 100`, `offset`, `orderBy sortToOrderBy`) + `setPaginationHeaders(res, page, limit, total)` → `X-Total-Count`, `X-Page`, `X-Total-Pages`, `Link: <...>; rel="next"` (`packages/shared/src/pagination.js`, `services/productos/src/routes/productos.js:18` Fase 3.7).
@@ -40,11 +40,11 @@ Testing contract: `packages/test-helpers` + `jest` coverage por servicio con obj
 
 - **Doble mount:** mantener `/productos` + `/api/productos` + `/api/v1/productos` en Express (`index.js:66`) + NGINX regex duplica config (6 locations por servicio). Mitigado con template + test e2e cubre ambos.
 - **OpenAPI drift:** `openapi.yaml` manual puede desync con `productoSchema` zod; Fase 4.6 `openapi-validator` supertest valida respuesta vs spec, pero no genera spec desde zod (alternativa `zod-to-openapi` rechazada para simplicidad).
-- **Limit capped 100:** paginación `limit max 100` evita DoS pero requiere `Link` para cursor; no es cursor `after_id` — aceptable para portfolio (<1k rows), prod high-volume usaría `keyset` (`WHERE id > $cursor`).
+- **Limit capped 100:** paginación `limit max 100` evita DoS pero requiere `Link` para cursor; no es cursor `after_id` — aceptable para reference (<1k rows), prod high-volume usaría `keyset` (`WHERE id > $cursor`).
 
 ### Trade-offs Accepted
 
-> Mantenemos `openapi.yaml` manual + alias legacy `/api` vs generación `zod-to-openapi` porque el valor portfolio está en `curl` ejemplos `docs/api.md:63` y `frontend/app.js` consumo `v1` + `X-Total-Count`, no en codegen. Si el equipo crece, migrar a `zod-to-openapi` + `oas lint` en CI.
+> Mantenemos `openapi.yaml` manual + alias legacy `/api` vs generación `zod-to-openapi` porque el valor reference está en `curl` ejemplos `docs/api.md:63` y `frontend/app.js` consumo `v1` + `X-Total-Count`, no en codegen. Si el equipo crece, migrar a `zod-to-openapi` + `oas lint` en CI.
 
 ## Alternatives Considered
 

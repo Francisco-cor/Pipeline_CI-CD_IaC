@@ -1,7 +1,7 @@
 {
   "name": "@erp/shared",
   "version": "1.0.0",
-  "description": "Shared kernel for ERP Pipeline — logger, db, errors",
+  "description": "Shared kernel for the reference stack — auth, DB, errors, cache, queue, observability",
   "main": "src/index.js",
   "type": "commonjs",
   "scripts": {

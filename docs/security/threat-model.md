@@ -10,7 +10,7 @@
 - **Frontera de confianza:** punto donde cambia el nivel de privilegio o el
   origen del dato.
 - **Riesgo residual:** lo que queda después de los controles actuales. Si dice
-  "aceptado", es una decisión consciente para este alcance de portfolio; si dice
+  "aceptado", es una decisión consciente para este alcance de reference; si dice
   "pendiente", está en el roadmap de `docs/security/rotation.md` §9.
 - Los controles se verifican con `scripts/e2e.sh`, `make verify-full`, tests de
   auth (`services/*/src/__tests__/auth.test.js`) y los gates de CI.

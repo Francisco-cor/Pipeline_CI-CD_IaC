@@ -104,7 +104,7 @@ cosign.
 2. **Sesiones con cookies + CSRF** → válido para el dashboard, pero el consumo
    es API-first (curl/k6/BFF) y JWT encaja mejor con el borde NGINX/ALB.
 3. **OAuth2/OIDC con un IdP externo (Auth0/Cognito)** → correcto para producto,
-   pero agrega coste y un proveedor que el portfolio no necesita; el JWT local
+   pero agrega coste y un proveedor que el reference no necesita; el JWT local
    permite migrar después sin cambiar el contrato (`Authorization: Bearer`).
 4. **Deshabilitar auth en prod para simplificar** → rechazado: el threat model
    exige fallo cerrado y el coste de un incidente es mayor.

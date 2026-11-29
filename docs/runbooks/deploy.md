@@ -197,7 +197,7 @@ Ver `docs/runbooks/rollback.md`. Resumen:
 ## Finanzas
 
 - `enable_nat_gateway=false` (default `environments/dev.tfvars:10`) mantiene $0 NAT
-- staging/prod con `enable_nat_gateway=true`, `enable_alb=true`, `enable_waf=true` y `enable_service_discovery=true` cuestan NAT ~$32/mes + EIP, ALB, WAF y RDS extra. Validar staging antes del apply productivo.
+- staging/prod con `enable_nat_gateway=true`, `enable_alb=true`, `enable_waf=true` cuestan NAT ~$32/mes + EIP, ALB, WAF y RDS extra. Validar staging antes del apply productivo.
 
 ## Referencias
 

@@ -67,7 +67,7 @@ Todos los cambios notables. `Unreleased` es `main` post-último tag.
 - **Badges** `README.md:3` coverage 80% + OpenAPI 3.1 + trivy + prettier + release + demo
 - **ADRs** `docs/adr/ADR-005-monorepo-shared-kernel.md:1` + `ADR-006-openapi-versioning.md:1` (Fases 2/3) + `ADR-README` index
 - **Release** `.releaserc.json:1` `semantic-release` `commit-analyzer/release-notes/changelog/npm/github/git` + `CHANGELOG.md:1` + `package.json:12` `release/changelog` scripts + `.github/workflows/release.yml` + tags `v1.11.0`
-- **Interview** `docs/interview.md:1` 17 Q&A rollback, FinOps, decoupling, cache, BFF, WAF, observability (Fase 11.7)
+- **Interview** `docs/design-faq.md:1` 17 Q&A rollback, FinOps, decoupling, cache, BFF, WAF, observability (Fase 11.7)
 
 ### Changed
 

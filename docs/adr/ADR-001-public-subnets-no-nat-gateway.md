@@ -10,7 +10,7 @@ Accepted
 
 ## Context
 
-This project deploys a Node.js + PostgreSQL application on AWS ECS Fargate with RDS as part of a portfolio/learning CI/CD pipeline project. The target environment is a developer sandbox using AWS Free Tier where possible.
+This project deploys a Node.js + PostgreSQL application on AWS ECS Fargate with RDS as part of a reference/learning CI/CD pipeline project. The target environment is a developer sandbox using AWS Free Tier where possible.
 
 ### The Cost Problem
 
@@ -22,7 +22,7 @@ A standard production AWS architecture for ECS Fargate typically includes:
 | Application Load Balancer | ~$16/month ($0.008/LCU-hr + $0.0008/LCU) |
 | **Total overhead**        | **~$48/month**                           |
 
-For a portfolio project generating zero revenue, $48/month in fixed networking overhead — before any compute or storage costs — is prohibitive. On a free-tier account this cost begins immediately and continues indefinitely.
+For a reference project generating zero revenue, $48/month in fixed networking overhead — before any compute or storage costs — is prohibitive. On a free-tier account this cost begins immediately and continues indefinitely.
 
 ### Why ECS Fargate Needs Internet Access
 
@@ -101,9 +101,9 @@ This eliminates the ALB cost entirely while preserving the reverse-proxy pattern
 
 ## Trade-offs Accepted
 
-This is an explicit **FinOps decision** for a portfolio/development environment:
+This is an explicit **FinOps decision** for a reference/development environment:
 
-> We accept reduced network security posture (public IPs on ECS tasks, no private subnet isolation) in exchange for $0 fixed networking costs. Security is maintained through security group rules. This trade-off is appropriate for a non-production, zero-revenue portfolio project and would not be acceptable for any system handling sensitive user data or production traffic.
+> We accept reduced network security posture (public IPs on ECS tasks, no private subnet isolation) in exchange for $0 fixed networking costs. Security is maintained through security group rules. This trade-off is appropriate for a non-production, zero-revenue reference project and would not be acceptable for any system handling sensitive user data or production traffic.
 
 The production migration path is represented in Terraform and must still be applied and verified in staging before production:
 
@@ -131,7 +131,7 @@ This would keep ECS tasks in private subnets (better security) but costs nearly 
 
 ### 2. NAT Gateway
 
-The standard approach for private subnets. Costs ~$32/month minimum (one AZ) regardless of traffic volume. For a portfolio project this is an ongoing fixed cost with no business justification. **Rejected on cost grounds.**
+The standard approach for private subnets. Costs ~$32/month minimum (one AZ) regardless of traffic volume. For a reference project this is an ongoing fixed cost with no business justification. **Rejected on cost grounds.**
 
 ### 3. Application Load Balancer
 

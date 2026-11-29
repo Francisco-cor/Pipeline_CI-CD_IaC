@@ -45,7 +45,7 @@ Build: `npm ci` en root instala `node_modules/@erp/shared` symlink + `services/*
 
 ### Trade-offs Accepted
 
-> Aceptamos coupling monorepo vs multi-repo independiente porque el equipo es 1 dev portfolio y el valor está en `make verify` verde en máquina limpia, no en deploy independiente por servicio. Si escala a 10 equipos, migrar a `pnpm` + `changesets` + publish.
+> Aceptamos coupling monorepo vs multi-repo independiente porque el equipo es 1 dev reference y el valor está en `make verify` verde en máquina limpia, no en deploy independiente por servicio. Si escala a 10 equipos, migrar a `pnpm` + `changesets` + publish.
 
 ## Alternatives Considered
 
@@ -55,7 +55,7 @@ Build: `npm ci` en root instala `node_modules/@erp/shared` symlink + `services/*
 
 ### 2. Paquete npm publicado `@erp/shared` (rejected)
 
-- Requiere versionado semver + CI publish + registry privado — overkill para portfolio 3 servicios internos. `file:` link es suficiente, compatible con `npm ci` sin registry.
+- Requiere versionado semver + CI publish + registry privado — overkill para reference 3 servicios internos. `file:` link es suficiente, compatible con `npm ci` sin registry.
 
 ### 3. Turborepo / Nx multi-package (rejected)
 
@@ -72,4 +72,4 @@ Build: `npm ci` en root instala `node_modules/@erp/shared` symlink + `services/*
 - `docker-compose.yml:1` + `docker-compose.override.yml:12` hot-reload
 - `Makefile:33` `make dev` + `pipeline.yml:114` lint/test matrix workspaces
 - `docs/ARCHITECTURE.md:74` shared kernel
-- `docs/interview.md:7` “¿Por qué monorepo?”
+- `docs/design-faq.md:7` “¿Por qué monorepo?”

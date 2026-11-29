@@ -1,5 +1,10 @@
 # ADR-004: Scaling Strategy — FinOps $0 → Prod Toggle (ALB + Autoscaling + Cache + Queue)
 
+> **Superseded note (current implementation):** the Cloud Map service
+> discovery toggle was removed because ECS never registered tasks; all
+> containers in a single awsvpc task use loopback URLs. The scaling, cache and
+> queue decisions below still apply.
+
 ## Status
 
 Accepted (Fase 10)
@@ -10,7 +15,7 @@ Accepted (Fase 10)
 
 ## Context
 
-Desde Fase 1-9 el stack corre en **FinOps $0**: public subnets sin NAT, `desired_count=1`, `ECR keep 5`, NGINX sidecar sin ALB (`ADR-001`). Esto es defendible para portfolio pero no escala:
+Desde Fase 1-9 el stack corre en **FinOps $0**: public subnets sin NAT, `desired_count=1`, `ECR keep 5`, NGINX sidecar sin ALB (`ADR-001`). Esto es defendible para reference pero no escala:
 
 - `desired_count=1` = SPOF, sin HA.
 - NGINX sidecar escala unitario con app (coupling).
@@ -27,7 +32,7 @@ Objetivo Fase 10: **escalar sin reescribir** manteniendo `main` deployable y tog
 
 ### 10.1 Decoupling `ordenes → productos` via HTTP + circuit breaker
 
-- `PRODUCTOS_URL` env (`http://productos.erp.local:3001` con service discovery, `http://productos:3001` en compose, `http://127.0.0.1:3001` fallback ECS sidecar).
+- `PRODUCTOS_URL` env (`http://127.0.0.1:3001` in the single ECS task, `http://productos:3001` en compose, `http://127.0.0.1:3001` fallback ECS sidecar).
 - `packages/shared/src/circuitBreaker.js:1` `CircuitBreaker` CLOSED→OPEN→HALF_OPEN (failureThreshold 5, timeout 10s) — `cockatiel/opossum`-style sin dependencia externa.
 - `servicios/ordenes/src/routes/ordenes.js:23` `verifyProductoExists()` intenta HTTP + `breaker.fire()`; si `CIRCUIT_OPEN` o `AbortError` → fallback `SELECT 1 FROM productos`.
 - `GET /productos/:id` nuevo en `productos.js:40` para que ordenes obtenga `{data}`.
@@ -108,12 +113,12 @@ Prod toggle: `enable_sqs=true` → Terraform agrega `sqs:SendMessage`, `ReceiveM
 - **Shippable toggle:** `enable_*=false` mantiene dev $0 — `terraform plan -var-file=environments/dev.tfvars` 0 diff prod.
 - **Escalabilidad probada:** `desired 1→3` <3m, p95 <300ms @50rps (k6 resilience), orden sin producto → 404 sin DB cascade.
 - **Resiliencia:** circuit breaker + fallback, transactional stock, cache hit rate >80% en reads, queue async desacopla.
-- **Portabilidad:** local `docker compose up` usa redis memory fallback y productos:3001 sin service discovery; prod usa `erp.local` + ElastiCache/SQS.
+- **Portabilidad:** local `docker compose up` usa redis memory fallback y productos:3001 sin service discovery; prod usa loopback + ElastiCache/SQS.
 
 ### Negative
 
 - **Complejidad operativa:** +4 toggles + 3 servicios Redis/SQS/ALB → 6 combinaciones que testear (dev vs prod).
-- **Cache invalidation:** `productos:list:*` wildcard `del` escanea keys (ineficiente con muchos keys) — aceptable para portfolio (<500 keys).
+- **Cache invalidation:** `productos:list:*` wildcard `del` escanea keys (ineficiente con muchos keys) — aceptable para reference (<500 keys).
 - **ElastiCache single node:** `num_cache_nodes=1` sin replica — aceptable dev, prod debería usar replication_group multi-AZ.
 - **Entrega de eventos:** el outbox evita perder eventos entre commit y SQS; la entrega es al menos una vez y depende de observar la DLQ, los reintentos y el crecimiento de `outbox_events`.
 
@@ -125,7 +130,7 @@ Prod toggle: `enable_sqs=true` → Terraform agrega `sqs:SendMessage`, `ReceiveM
 
 ### 1. gRPC / Service Mesh (Istio) vs HTTP + Cloud Map
 
-- gRPC requiere proto + codegen, mesh requiere sidecar Envoy — overkill para 3 servicios. HTTP + Cloud Map `erp.local` es suficiente y builtin ECS.
+- gRPC requiere proto + codegen, mesh requiere sidecar Envoy — overkill para 3 servicios. HTTP + loopback is sufficient for the single-task reference; split services only when you actually scale them out.
 
 ### 2. Redis Cluster vs memory LRU
 
@@ -146,7 +151,7 @@ Prod toggle: `enable_sqs=true` → Terraform agrega `sqs:SendMessage`, `ReceiveM
 terraform -chdir=terraform plan -var-file=environments/dev.tfvars  # enable_*=false
 
 # Staging pre-prod (opcional)
-# terraform/environments/staging.tfvars: enable_service_discovery=true, enable_redis=false …
+# terraform/environments/staging.tfvars: enable_redis=false …
 
 # Prod HA (cuando presupuesto habilita)
 # 1. Edita prod.tfvars: enable_nat_gateway=true, enable_alb=true, enable_autoscaling=true, enable_redis=true, enable_sqs=true
