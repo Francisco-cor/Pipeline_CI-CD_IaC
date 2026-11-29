@@ -5,22 +5,25 @@
 #
 # Qué hace:
 # - Monta src y package.json de cada servicio para recarga instantánea
-# - Cambia CMD a `npm run dev` (nodemon) — requiere dev deps en imagen
-# - Monta packages/shared cuando exista (Fase 2.4) para shared kernel
-# - Preserva node_modules en volumen anónimo para no pisar con host
+# - Rebuild con INSTALL_DEV=true para que la imagen incluya nodemon/jest
+# - Monta packages/shared/src para el shared kernel
+# - No usa volúmenes de node_modules: la imagen es la fuente de verdad y así
+#   un volumen viejo no puede ocultar las devDependencies.
 
 services:
   productos:
     build:
       context: .
       dockerfile: services/productos/Dockerfile
+      args:
+        # The hot-reload command runs nodemon, so dev images must keep devDependencies.
+        INSTALL_DEV: 'true'
     command: npm run dev
     volumes:
       - ./services/productos/src:/app/services/productos/src:ro
       - ./services/productos/package.json:/app/services/productos/package.json:ro
       - ./packages/shared/src:/app/packages/shared/src:ro
       - ./packages/shared/package.json:/app/packages/shared/package.json:ro
-      - productos_node_modules:/app/node_modules
     environment:
       NODE_ENV: development
       CHOKIDAR_USEPOLLING: 'true'
@@ -29,13 +32,15 @@ services:
     build:
       context: .
       dockerfile: services/ordenes/Dockerfile
+      args:
+        # The hot-reload command runs nodemon, so dev images must keep devDependencies.
+        INSTALL_DEV: 'true'
     command: npm run dev
     volumes:
       - ./services/ordenes/src:/app/services/ordenes/src:ro
       - ./services/ordenes/package.json:/app/services/ordenes/package.json:ro
       - ./packages/shared/src:/app/packages/shared/src:ro
       - ./packages/shared/package.json:/app/packages/shared/package.json:ro
-      - ordenes_node_modules:/app/node_modules
     environment:
       NODE_ENV: development
       CHOKIDAR_USEPOLLING: 'true'
@@ -44,13 +49,15 @@ services:
     build:
       context: .
       dockerfile: services/stock/Dockerfile
+      args:
+        # The hot-reload command runs nodemon, so dev images must keep devDependencies.
+        INSTALL_DEV: 'true'
     command: npm run dev
     volumes:
       - ./services/stock/src:/app/services/stock/src:ro
       - ./services/stock/package.json:/app/services/stock/package.json:ro
       - ./packages/shared/src:/app/packages/shared/src:ro
       - ./packages/shared/package.json:/app/packages/shared/package.json:ro
-      - stock_node_modules:/app/node_modules
     environment:
       NODE_ENV: development
       CHOKIDAR_USEPOLLING: 'true'
@@ -59,13 +66,15 @@ services:
     build:
       context: .
       dockerfile: services/gateway/Dockerfile
+      args:
+        # The hot-reload command runs nodemon, so dev images must keep devDependencies.
+        INSTALL_DEV: 'true'
     command: npm run dev
     volumes:
       - ./services/gateway/src:/app/services/gateway/src:ro
       - ./services/gateway/package.json:/app/services/gateway/package.json:ro
       - ./packages/shared/src:/app/packages/shared/src:ro
       - ./packages/shared/package.json:/app/packages/shared/package.json:ro
-      - gateway_node_modules:/app/node_modules
     environment:
       NODE_ENV: development
       CHOKIDAR_USEPOLLING: 'true'
@@ -76,8 +85,4 @@ services:
       - pgdata:/var/lib/postgresql/data
 
 volumes:
-  productos_node_modules:
-  ordenes_node_modules:
-  stock_node_modules:
-  gateway_node_modules:
   pgdata:

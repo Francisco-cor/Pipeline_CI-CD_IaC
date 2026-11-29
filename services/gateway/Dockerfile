@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: MIT
 ARG NODE_IMAGE=node:24-alpine
+ARG INSTALL_DEV=false
 FROM ${NODE_IMAGE} AS deps
+ARG INSTALL_DEV
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY packages/shared/package.json ./packages/shared/package.json
@@ -11,7 +13,7 @@ COPY services/stock/package.json ./services/stock/package.json
 COPY migrations/package.json ./migrations/package.json
 COPY packages/shared/src ./packages/shared/src
 COPY services/gateway/src ./services/gateway/src
-RUN npm ci --omit=dev --ignore-scripts
+RUN if [ "$INSTALL_DEV" = "true" ]; then npm ci --ignore-scripts; else npm ci --omit=dev --ignore-scripts; fi
 
 FROM ${NODE_IMAGE} AS runtime
 WORKDIR /app

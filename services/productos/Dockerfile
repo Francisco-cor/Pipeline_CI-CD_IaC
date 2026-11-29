@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: MIT
 ARG NODE_IMAGE=node:24-alpine
+ARG INSTALL_DEV=false
 FROM ${NODE_IMAGE} AS deps
+ARG INSTALL_DEV
 WORKDIR /app
 # Copy workspace manifests first for layer cache
 COPY package.json package-lock.json ./
@@ -13,7 +15,7 @@ COPY migrations/package.json ./migrations/package.json
 COPY packages/shared/src ./packages/shared/src
 # Copy service src for npm ci to resolve workspace (optional)
 COPY services/productos/src ./services/productos/src
-RUN npm ci --omit=dev --ignore-scripts
+RUN if [ "$INSTALL_DEV" = "true" ]; then npm ci --ignore-scripts; else npm ci --omit=dev --ignore-scripts; fi
 
 FROM ${NODE_IMAGE} AS runtime
 WORKDIR /app
