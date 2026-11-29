@@ -3,6 +3,10 @@
 const express = require('express');
 const request = require('supertest');
 
+// Keep this write suite out of the developer's public schema.
+process.env.TEST_DB_SCHEMA = 'test_shared_idem';
+const { prepareSchema } = require('../../../../packages/test-helpers/src/schema');
+
 const pool = require('../db');
 const { errorHandler } = require('../errors');
 const { cleanupIdempotencyKeys, hashBody, idempotency } = require('../idempotency');
@@ -29,9 +33,14 @@ app.post('/conflict', idempotency({ scope: `${scope}:conflict`, pool }), async (
 });
 app.use(errorHandler);
 
+beforeAll(async () => {
+  await prepareSchema();
+}, 120000);
+
 afterAll(async () => {
   await pool.query('DELETE FROM idempotency_keys WHERE scope = $1', [scope]);
   await pool.end();
+  delete process.env.TEST_DB_SCHEMA;
 });
 
 describe('Idempotency-Key middleware', () => {

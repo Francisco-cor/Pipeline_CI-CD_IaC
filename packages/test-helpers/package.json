@@ -8,12 +8,15 @@
     "lint": "eslint src/"
   },
   "devDependencies": {
+    "@faker-js/faker": "^8.4.1",
     "eslint": "^8.57.0",
-    "eslint-plugin-import": "^2.29.1",
-    "@faker-js/faker": "^8.4.1"
+    "eslint-plugin-import": "^2.29.1"
   },
   "engines": {
     "node": ">=24.15.0"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "dependencies": {
+    "pg": "^8.23.1"
+  }
 }

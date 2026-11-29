@@ -50,6 +50,12 @@
         "lines": 92
       }
     },
-    "testTimeout": 10000
+    "testTimeout": 10000,
+    "setupFiles": [
+      "<rootDir>/../../packages/test-helpers/src/jest-schema-setup.js"
+    ],
+    "setupFilesAfterEnv": [
+      "<rootDir>/../../packages/test-helpers/src/jest-schema-hooks.js"
+    ]
   }
 }

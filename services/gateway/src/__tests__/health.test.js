@@ -13,6 +13,12 @@ describe('Gateway — health and metrics', () => {
     process.env.ENABLE_DIAGNOSTICS = 'true';
   });
 
+  beforeEach(() => {
+    // The gateway only reads the DB for readiness diagnostics; mocking keeps
+    // `make test-unit` runnable without PostgreSQL.
+    jest.spyOn(pool, 'query').mockResolvedValue({ rows: [{ ok: 1 }] });
+  });
+
   afterEach(() => {
     jest.restoreAllMocks();
   });
@@ -41,7 +47,7 @@ describe('Gateway — health and metrics', () => {
   });
 
   it('returns 503 instead of 500 when the database is down', async () => {
-    jest.spyOn(pool, 'query').mockRejectedValueOnce(new Error('connection refused'));
+    pool.query.mockRejectedValueOnce(new Error('connection refused'));
 
     const res = await request(app).get('/health');
 

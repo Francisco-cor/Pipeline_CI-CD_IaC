@@ -55,6 +55,13 @@ PostgreSQL publishes `5432` so integration tests and `make test` can connect to
 Redis is internal-only (`redis://redis:6379`); the app also has an in-memory
 fallback when `REDIS_URL` is empty.
 
+Integration tests never write the `public` schema: each Jest worker creates and
+migrates `test_<service>_w<N>` before every test file (see
+`packages/test-helpers/src/schema.js`). Re-running the suite therefore cannot
+pollute the products, orders or stock rows you use in the dashboard. The
+schemas are dropped and recreated on the next run; `make nuke` removes the whole
+volume.
+
 ## Hot reload
 
 Edit `services/*/src/**` or `packages/shared/src/**`; nodemon restarts the

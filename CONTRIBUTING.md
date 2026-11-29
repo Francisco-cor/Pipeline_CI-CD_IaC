@@ -66,9 +66,12 @@ make test-unit
 - Each workspace runs Jest with a coverage ratchet in its `package.json`.
 - `packages/shared` and `svc-gateway` run without a database; the shared
   idempotency suite needs PostgreSQL.
-- Service suites use a real PostgreSQL instance and seed stock through the
-  ledger (`packages/test-helpers`). Tests must not write `productos.stock`
-  directly.
+- Service suites use a real PostgreSQL instance. Each Jest worker gets its own
+  schema (`test_<service>_w<N>`, recreated per test file by
+  `packages/test-helpers/src/schema.js`), so parallel files cannot truncate each
+  other's tables and the developer's `public` schema is never written. Stock is
+  always seeded through the ledger (`packages/test-helpers`); tests must not
+  write `productos.stock` directly.
 - End-to-end: `docker compose -f docker-compose.yml up -d --build --wait` then
   `bash scripts/e2e.sh`. Down with `docker compose -f docker-compose.yml down -v`.
 - Dashboard: `npx playwright install chromium` once, then `make test-e2e-ui`

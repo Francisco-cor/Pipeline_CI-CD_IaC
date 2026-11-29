@@ -25,14 +25,26 @@ function positiveInt(value, fallback) {
  * @param {number} [opts.idleInTransactionTimeoutMs] - aborts leaked transactions
  */
 
+/**
+ * Integration tests set TEST_DB_SCHEMA (one schema per Jest worker). Keeping
+ * `public` in the path lets extension types resolve.
+ */
+function testSearchPath(env = process.env) {
+  const schema = env.TEST_DB_SCHEMA;
+  if (typeof schema !== 'string' || !/^[a-z_][a-z0-9_]{0,40}$/.test(schema)) return null;
+  return `-c search_path=${schema},public`;
+}
+
 function createPool(opts = {}) {
   const connectionString = opts.connectionString || process.env.DATABASE_URL;
   const max = opts.max || Number(process.env.DB_POOL_MAX) || 3;
+  const searchPath = testSearchPath();
 
   const pool = new Pool({
     connectionString,
     ssl: getSslConfig({ connectionString }),
     max,
+    ...(searchPath ? { options: searchPath } : {}),
     idleTimeoutMillis: 30000,
     connectionTimeoutMillis: 2000,
     statement_timeout:
@@ -72,4 +84,5 @@ const pool = createPool();
 
 module.exports = pool;
 module.exports.createPool = createPool;
+module.exports.testSearchPath = testSearchPath;
 module.exports.pool = pool;
