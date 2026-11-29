@@ -34,5 +34,15 @@
   "engines": {
     "node": ">=24.15.0"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "jest": {
+    "coverageThreshold": {
+      "global": {
+        "statements": 65,
+        "branches": 58,
+        "functions": 63,
+        "lines": 68
+      }
+    }
+  }
 }
