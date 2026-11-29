@@ -177,7 +177,7 @@ erDiagram
 `set_updated_at()` sets `NEW.updated_at = NOW()` on `BEFORE UPDATE` for
 `productos`, `ordenes` and `movimientos_stock`.
 
-### Stock invariant (`005`, `012`)
+### Stock invariant (`005`, `012`, `016`)
 
 `check_and_update_stock()` runs `AFTER INSERT`/`AFTER DELETE` on
 `movimientos_stock`:
@@ -187,6 +187,10 @@ erDiagram
   negative;
 - a row lock on `productos` serializes concurrent movements;
 - `UPDATE` is rejected by `012` before it can reach this function.
+- `005` checked only the trigger name when creating the insert/delete triggers;
+  because `pg_trigger` is database-wide, a second schema (per-worker test
+  schemas, preview branches) silently skipped them. `016` re-creates them with a
+  `tgrelid` check, matching `012`.
 
 The application maps the trigger exception to `409 STOCK_CONFLICT`.
 
