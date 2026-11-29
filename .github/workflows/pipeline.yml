@@ -276,7 +276,7 @@ jobs:
           ACTIONLINT_VERSION: 1.7.7
         run: |
           set -euo pipefail
-          curl -sSfL "https://raw.githubusercontent.com/rhysd/actionlint/${ACTIONLINT_VERSION}/scripts/download-actionlint.bash" | bash -s -- "${ACTIONLINT_VERSION}"
+          curl -sSfL "https://raw.githubusercontent.com/rhysd/actionlint/v${ACTIONLINT_VERSION}/scripts/download-actionlint.bash" | bash -s -- "${ACTIONLINT_VERSION}"
           echo "$PWD" >> "$GITHUB_PATH"
 
       - name: Actionlint
