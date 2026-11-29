@@ -1,0 +1,21 @@
+cff-version: 1.2.0
+title: Cloud-native microservices reference stack
+message: If you use this project in academic or technical work, cite it as below.
+type: software
+authors:
+  - name: Project maintainers
+repository-code: https://github.com/your-org/your-repo
+license: MIT
+version: 1.13.0
+date-released: 2026-11-28
+abstract: >-
+  A reference implementation of Express microservices with a shared kernel,
+  PostgreSQL, an NGINX edge, Docker Compose, Terraform for AWS ECS/RDS and a
+  GitHub Actions delivery pipeline.
+keywords:
+  - microservices
+  - nodejs
+  - postgresql
+  - terraform
+  - ci-cd
+  - reference-architecture
