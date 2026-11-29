@@ -1,20 +1,16 @@
-# Screenshots — material de portfolio
+# Screenshots
 
-> Estas imágenes son **capturas reales** del entorno de desarrollo
-> (`erp-pipeline-dev`, `enable_alb=false`, FinOps) tomadas durante la
-> construcción del proyecto. No son mocks ni renders.
->
-> No son documentación operativa: se usan en `README.md`, `docs/demo.md` y el
-> portfolio. Si una captura deja de representar el estado actual, se reemplaza o
-> se elimina; no se linkea un archivo que no existe.
+These are real captures of a development deployment used as examples in the
+README and the demo walkthrough. They are not mockups and they are not
+operational documentation.
 
-| Archivo                 | Contenido                                                       |
-| ----------------------- | --------------------------------------------------------------- |
-| `aws_console.png`       | ECS cluster `erp-pipeline-dev-cluster` con la task y sus contenedores |
-| `cloudwatch.png`        | Dashboard de CloudWatch con métricas y log table                |
-| `github_actions.png`    | Run verde de `pipeline.yml` en GitHub Actions                   |
-| `json_productos_api.png` | `GET /api/v1/productos` con `X-Total-Count` y `Link`            |
-| `json_ordenes_api.png`  | `GET /api/v1/ordenes/:id?include=producto` (BFF aggregation)     |
+| File | Content |
+| --- | --- |
+| `aws_console.png` | ECS cluster with one task and its containers |
+| `cloudwatch.png` | CloudWatch dashboard with ECS/RDS/HTTP widgets |
+| `github_actions.png` | A green `pipeline.yml` run |
+| `json_productos_api.png` | `GET /api/v1/productos` with pagination headers |
+| `json_ordenes_api.png` | `GET /api/v1/ordenes/:id?include=producto` BFF response |
 
-Para regenerarlas, seguí la tabla de `docs/demo.md` y anotá el entorno y la
-fecha en el PR que las actualiza.
+To refresh them, follow `docs/demo.md`, record the environment and date in the
+PR, and remove any account id, email, hostname or secret before committing.

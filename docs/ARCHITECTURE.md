@@ -1,13 +1,13 @@
-# Architecture — ERP Pipeline
+# Architecture — cloud-native reference stack
 
 > Mapa rápido del repo. Para decisiones con trade-off ver `docs/adr/`.
 
 ## Stack (resumen)
 
 - **Runtime:** Node 24.15+ + Express 5 + `pg` 8, PostgreSQL 15 en RDS `db.t3.micro`.
-- **Infra:** AWS ECS Fargate (task 0.5 vCPU/1GB), ECR, RDS, SSM Parameter Store, CloudWatch, SNS, ElastiCache/SQS opcionales (Fase 10).
-- **IaC:** Terraform 1.9+ modular (`terraform/modules/*`), backend S3+DynamoDB per env (`terraform/backend.tf:1-20` `encrypt=true` + `environments/backend-*.hcl:1` + `environments/*.tfvars:1`), `terraform/.tflint.hcl:1` + `checkov`, toggles `enable_nat_gateway/service_discovery/alb/autoscaling/redis/sqs` (Fase 7+10).
-- **CI/CD:** GitHub Actions OIDC (`terraform/bootstrap/cicd.tf:17-65`, `ADR-002`), `concurrency` + `paths-filter` + `lint --cache` + `gitleaks/trivy` + `tflint/checkov` + `buildx gha cache` + `coverage` (`pipeline.yml:18`, `release.yml:1`) — Fase 6 (<6m PR), `teardown.yml:15-60` prod guard (Fase 7.8), `semantic-release` (`package.json:12`, `.releaserc.json:1`) Fase 11.6, promoción dev→staging→prod + SBOM/provenance + canary (Fase 3B).
+- **Infra:** AWS ECS Fargate (task 1 vCPU/2 GB), ECR, RDS, SSM Parameter Store, CloudWatch, SNS, ElastiCache/SQS opcionales (Fase 10).
+- **IaC:** Terraform 1.9+ modular (`terraform/modules/*`), backend S3+DynamoDB per env (`terraform/backend.tf:1-20` `encrypt=true` + `environments/backend-*.hcl:1` + `environments/*.tfvars:1`), `terraform/.tflint.hcl:1` + `checkov`, toggles `enable_nat_gateway/alb/autoscaling/redis/sqs`.
+- **CI/CD:** GitHub Actions OIDC (`terraform/bootstrap/cicd.tf:17-65`, `ADR-002`), `concurrency` + `paths-filter` + `lint --cache` + `gitleaks/trivy` + `tflint/checkov` + `buildx gha cache` + `coverage` (`pipeline.yml:18`, `release.yml:1`) — Fase 6 (<6m PR), `teardown.yml:15-60` prod guard, `semantic-release` (`package.json:12`, `.releaserc.json:1`) Fase 11.6, promoción dev→staging→prod + SBOM/provenance + canary.
 - **Proxy:** NGINX sidecar (`nginx/nginx.conf:1-96`) en misma task ECS (awsvpc, `localhost`) — + ALB opcional Fase 10.4 (`compute/main.tf:320`) + BFF `gateway:3004` (`nginx.conf:102` Fase 11.1).
 - **Cache/Queue:** Redis `ioredis` + memory fallback (`cache.js:1`), SQS `@aws-sdk/client-sqs` (`queue.js:1`) — Fase 10.5/10.6.
 - **Frontend/BFF:** `frontend/{index.html,app.js,styles.css}` static dashboard `http://localhost:8080` + `services/gateway/src/index.js:1` `svc-gateway` `GET /bff/ordenes/:id` (`X-Request-Id`, circuit, BFF aggregation `ordenes.js:152` Fase 11) + OpenAPI 3.1 `docs/openapi.yaml:1` + `docs/api.md:1`.
@@ -40,7 +40,7 @@
 ├── nginx/{nginx.conf, nginx.local.conf, Dockerfile}  # Fase 11.1 BFF location /api/v1/bff/ordenes/:id
 ├── terraform/
 │   ├── main.tf               # compone networking → database → secrets → compute (locals is_prod, sqs_queue_url, redis_url)
-│   ├── variables.tf          # toggles Fase 7+10: enable_nat_gateway/deletion_protection/service_discovery/alb/autoscaling/redis/sqs
+│   ├── variables.tf          # toggles: enable_nat_gateway/deletion_protection/alb/autoscaling/redis/sqs
 │   ├── sqs.tf                # Fase 10.6 SQS ordenes + DLQ (enable_sqs)
 │   ├── cache.tf              # Fase 10.5 ElastiCache Redis (enable_redis)
 │   ├── modules/{networking,database,secrets,compute}
@@ -59,7 +59,7 @@
 ├── scripts/{build.sh,deploy.sh,smoke.sh,chaos.sh,restore-drill.sh,k6/{smoke,resilience}.js,bootstrap-backend.{sh,ps1}}
 ├── .releaserc.json            # Fase 11.6 semantic-release (commit-analyzer/changelog/github/git)
 ├── CHANGELOG.md               # Fase 11.6 Keep a Changelog conventional commits
-└── docs/{adr/{ADR-004..006},ARCHITECTURE.md,api.md,openapi.yaml,interview.md,demo.md,observability.md,runbooks/{deploy,rollback,drift,bootstrap,alert,restore}.md}
+└── docs/{adr/{ADR-004..006},ARCHITECTURE.md,api.md,openapi.yaml,design-faq.md,demo.md,observability.md,runbooks/{deploy,rollback,drift,bootstrap,alert,restore}.md}
 ```
 
 ## Flujo de request
@@ -82,14 +82,14 @@ Ver `README.md:29-76` (mermaid) y `ADR-001` para coste $0 (public subnets sin NA
 
 ## Módulos Terraform (Fase 7 + 10)
 
-| Módulo                                             | Crea                                                                                                                                                                                                                                                                 | Clave                                                                                                                                                                                                                                                                              |
-| -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `networking` (`modules/networking/main.tf:27-251`) | VPC `10.0.0.0/16`, 2 public subnets `10.0.1/24-2/24` + opcional 2 private `10.0.10/24-11/24` + IGW + NAT/EIP por AZ + route tables public/private + SGs `sg_app`/`sg_db`                                                                                             | `map_public_ip_on_launch=true` public, `false` private; producción usa `private_subnet_ids`, NAT por AZ y `nat_gateway_id` output (Fase 7.3)                                                                                                                                       |
-| `database` (`modules/database/main.tf:54-128`)     | `aws_db_parameter_group postgres15` (`log_min_duration_statement 1000`), `aws_db_instance postgres:15 gp3`                                                                                                                                                           | `multi_az prod?true:false`, `backup_retention prod 7:1`, `storage_encrypted`, `deletion_protection = var.enable_deletion_protection` (`local.effective_deletion_protection` en `main.tf:54` coalesce prod guard Fase 7.2), `performance_insights 7d por defecto; >7d requiere CMK` |
-| `secrets` (`modules/secrets/main.tf:23-122`)       | `aws_ssm_parameter /erp/.../db-url` (SecureString), IAM roles `ecs_task_execution`/`ecs_task`                                                                                                                                                                        | `ssm:GetParameters` scoped a ARN (Fase 8 fix `GetParameter` + `kms:Decrypt`)                                                                                                                                                                                                       |
-| `compute` (`modules/compute/main.tf:31-450`)       | ECR ×6 `lifecycle keep var.ecr_image_retention_count=5` (`main.tf:46`), ECS cluster+service, task def via `templatefile(templates/taskdef.json.tftpl)` (Fase 7.4), Cloud Map `erp.local` + ALB `aws_lb`+TG+listener (Fase 10.4 toggle) + autoscaling 1-4 (Fase 10.3) | `cpu 512/mem 1024`, `circuit_breaker rollback=true`, `vpc_id` + `enable_alb/autoscaling/redis/sqs` vars, `aws_appautoscaling_target` CPU 70% + mem 80%                                                                                                                             |
-| `sqs` (`sqs.tf:1`)                                 | `aws_sqs_queue ordenes` + `ordenes-dlq` redrive 5 (Fase 10.6 toggle `enable_sqs`)                                                                                                                                                                                    | `visibility_timeout 60` + long polling 20s + DLQ 14d                                                                                                                                                                                                                               |
-| `cache` (`cache.tf:1`)                             | `aws_elasticache_cluster redis` `cache.t3.micro` + SG `sg_redis 6379` + subnet group (Fase 10.5 toggle `enable_redis`)                                                                                                                                               | `engine redis7`, `num_cache_nodes 1`, private o public subnets según `enable_nat_gateway`                                                                                                                                                                                          |
+| Módulo                                             | Crea                                                                                                                                                                                                                                         | Clave                                                                                                                                                                                                                                                                              |
+| -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `networking` (`modules/networking/main.tf:27-251`) | VPC `10.0.0.0/16`, 2 public subnets `10.0.1/24-2/24` + opcional 2 private `10.0.10/24-11/24` + IGW + NAT/EIP por AZ + route tables public/private + SGs `sg_app`/`sg_db`                                                                     | `map_public_ip_on_launch=true` public, `false` private; producción usa `private_subnet_ids`, NAT por AZ y `nat_gateway_id` output (Fase 7.3)                                                                                                                                       |
+| `database` (`modules/database/main.tf:54-128`)     | `aws_db_parameter_group postgres15` (`log_min_duration_statement 1000`), `aws_db_instance postgres:15 gp3`                                                                                                                                   | `multi_az prod?true:false`, `backup_retention prod 7:1`, `storage_encrypted`, `deletion_protection = var.enable_deletion_protection` (`local.effective_deletion_protection` en `main.tf:54` coalesce prod guard Fase 7.2), `performance_insights 7d por defecto; >7d requiere CMK` |
+| `secrets` (`modules/secrets/main.tf:23-122`)       | `aws_ssm_parameter /erp/.../db-url` (SecureString), IAM roles `ecs_task_execution`/`ecs_task`                                                                                                                                                | `ssm:GetParameters` scoped a ARN (Fase 8 fix `GetParameter` + `kms:Decrypt`)                                                                                                                                                                                                       |
+| `compute` (`modules/compute/main.tf:31-450`)       | ECR ×6 `lifecycle keep var.ecr_image_retention_count=5` (`main.tf:46`), ECS cluster+service, task def via `templatefile(templates/taskdef.json.tftpl)` (Fase 7.4), ALB `aws_lb`+TG+listener (Fase 10.4 toggle) + autoscaling 1-4 (Fase 10.3) | `cpu 1024/mem 2048`, `circuit_breaker rollback=true`, `vpc_id` + `enable_alb/autoscaling/redis/sqs` vars, `aws_appautoscaling_target` CPU 70% + mem 80%                                                                                                                            |
+| `sqs` (`sqs.tf:1`)                                 | `aws_sqs_queue ordenes` + `ordenes-dlq` redrive 5 (Fase 10.6 toggle `enable_sqs`)                                                                                                                                                            | `visibility_timeout 60` + long polling 20s + DLQ 14d                                                                                                                                                                                                                               |
+| `cache` (`cache.tf:1`)                             | `aws_elasticache_cluster redis` `cache.t3.micro` + SG `sg_redis 6379` + subnet group (Fase 10.5 toggle `enable_redis`)                                                                                                                       | `engine redis7`, `num_cache_nodes 1`, private o public subnets según `enable_nat_gateway`                                                                                                                                                                                          |
 
 ## Servicios Node (Fase 2-5 + 10 + 11)
 
@@ -103,14 +103,14 @@ Ver `README.md:29-76` (mermaid) y `ADR-001` para coste $0 (public subnets sin NA
 
 ## CI/CD (Fase 6 + 7 + 3B)
 
-- **Concurrency:** `pipeline.yml` `concurrency.group: workflow-ref` + `cancel-in-progress: ${{ github.event_name == 'pull_request' }}` (Fase 6.1): solo se cancelan PRs obsoletos, un push a `main` encola para no cortar un deploy. `teardown.yml` usa `teardown-ref` (Fase 7.8).
+- **Concurrency:** `pipeline.yml` `concurrency.group: workflow-ref` + `cancel-in-progress: ${{ github.event_name == 'pull_request' }}` (Fase 6.1): solo se cancelan PRs obsoletos, un push a `main` encola para no cortar un deploy. `teardown.yml` usa `teardown-ref`.
 - **Changes:** `pipeline.yml` `dorny/paths-filter@v3` → `productos/ordenes/stock/gateway/nginx/migrations/any_service` + `code`/`e2e`; `audit/test/trivy-fs/terraform/e2e` se saltean si no cambió el código (Fase 6.7).
 - **Lint:** `pipeline.yml` un solo job root + `eslint --cache` sobre workspaces + `actions/cache .eslintcache` + summary (Fase 6.5).
 - **Format:** `pipeline.yml` `prettier --check` (Fase 6.5).
 - **Docs links:** `pipeline.yml` job `docs-links` ejecuta `scripts/check-docs-links.sh` (git + bash, sin DB/AWS/npm): falla si un `.md` tracked linkea un archivo relativo que no existe. Sumado a `ci-required` (Fase 4).
 - **Gobernanza:** `docs/GOVERNANCE.md` documenta el ruleset de `main`, el check `CI required`, revisión obligatoria, merge queue y release/tag; el artefacto de ejemplo es `.github/rulesets/main.json` (no se aplica desde CI).
 - **Sec:** `pipeline.yml:182-235` `gitleaks/gitleaks-action@v2` + `aquasecurity/trivy-action fs` SARIF → code scanning (Fase 6.3).
-- **Migrations runner:** `pipeline.yml` job `migrations` (PR, solo si `migrations/**` o `.dockerignore` cambian) levanta `postgres:15` y corre `node run.js` **dos veces**: la primera aplica y guarda checksums SHA-256, la segunda debe skipear todos los archivos y reportar éxito (Fase 3B). Valida el contrato de idempotencia que hace seguro reintentar la task de migraciones.
+- **Migrations runner:** `pipeline.yml` job `migrations` (PR, solo si `migrations/**` o `.dockerignore` cambian) levanta `postgres:15` y corre `node run.js` **dos veces**: la primera aplica y guarda checksums SHA-256, la segunda debe skipear todos los archivos y reportar éxito. Valida el contrato de idempotencia que hace seguro reintentar la task de migraciones.
 - **Test:** `pipeline.yml` matrix `postgres:15` (solo si `code` cambió), `jest --coverage`, `upload-artifact coverage-*`, summary + `needs: [lint,format]` (Fase 6.6).
 - **e2e:** `pipeline.yml` `docker compose -f docker-compose.yml up --build --wait` + `scripts/e2e.sh`, sin el override de desarrollo (Fase 4.8).
 - **Terraform PR:** `pipeline.yml` `fmt -check` → `init -backend=false` → `validate` → `tflint --init/--recursive --minimum-failure-severity=error` (`terraform/.tflint.hcl` `plugin aws 0.38.0`) → `checkov` SARIF, sin backend ni credenciales AWS para PRs no confiables (Fase 6.4). Los `upload-sarif` están guardados por `hashFiles(...) != ''`.
@@ -118,13 +118,13 @@ Ver `README.md:29-76` (mermaid) y `ADR-001` para coste $0 (public subnets sin NA
 - **Supply chain:** cada uno de los 6 `docker/build-push-action` de `build` usa `sbom: true` + `provenance: true` (buildx nativo): attestations SPDX/SLSA adjuntas al índice OCI. Los tags siguen siendo `:sha-<short>` + `:latest`; ECR no es inmutable. Firma cosign keyless + verificación en `deploy.sh` queda como siguiente paso documentado en `docs/runbooks/deploy.md`.
 - **Trivy image:** `pipeline.yml` matrix post-build `trivy image CRITICAL,HIGH` SARIF con gate bloqueante (Fase 6.3).
 - **Deploy:** `pipeline.yml` `deploy` (environment `dev`) + `scripts/deploy.sh` hardened lock+digest+rollback detect (`flock`, `ecr describe-images`, `register`, `wait services-stable`, rollback check) solo si `build` OK (Fase 7.7).
-- **Promotion (Fase 3B):** `deploy-staging` (`needs: [build, trivy-image, deploy]`) y `deploy-prod` (`needs: [build, deploy-staging]`) solo con `github.ref=main`, `event=push` y `vars.ENABLE_PROMOTION == 'true'`; environments `staging`/`prod` con required reviewers recomendados, `AWS_ROLE_ARN` resuelto del environment con fallback al repo, mismo `IMAGE_TAG`/`DEPLOY_SERVICES` y `ENVIRONMENT=staging|prod` en `deploy.sh`. `scripts/smoke.sh <url>` corre después del deploy y falla en non-2xx/timeout; `STAGING_URL`/`PROD_URL` vacías abortan antes de asumir el rol. `concurrency` por entorno y prod bloqueado si staging falla.
-- **Canary (Fase 3B):** `.github/workflows/canary.yml` cada 30 min + `workflow_dispatch`, sin checkout/AWS/secrets; `curl --fail --max-time 10` a `vars.CANARY_URL` (`/health` + lecturas) y summary. Si `CANARY_URL` está vacía falla a propósito (un canary que skipea en silencio queda verde sin chequear nada). No reemplaza CloudWatch Synthetics.
+- **Promotion:** `deploy-staging` (`needs: [build, trivy-image, deploy]`) y `deploy-prod` (`needs: [build, deploy-staging]`) solo con `github.ref=main`, `event=push` y `vars.ENABLE_PROMOTION == 'true'`; environments `staging`/`prod` con required reviewers recomendados, `AWS_ROLE_ARN` resuelto del environment con fallback al repo, mismo `IMAGE_TAG`/`DEPLOY_SERVICES` y `ENVIRONMENT=staging|prod` en `deploy.sh`. `scripts/smoke.sh <url>` corre después del deploy y falla en non-2xx/timeout; `STAGING_URL`/`PROD_URL` vacías abortan antes de asumir el rol. `concurrency` por entorno y prod bloqueado si staging falla.
+- **Canary:** `.github/workflows/canary.yml` cada 30 min + `workflow_dispatch`, sin checkout/AWS/secrets; `curl --fail --max-time 10` a `vars.CANARY_URL` (`/health` + lecturas) y summary. Si `CANARY_URL` está vacía falla a propósito (un canary que skipea en silencio queda verde sin chequear nada). No reemplaza CloudWatch Synthetics.
 - **Release:** `release.yml` se dispara por `workflow_run` sobre `CI/CD Pipeline` (`types: [completed]`) y exige `conclusion=success`, `event=push`, `head_branch=main`; hace checkout de `head_sha` y corre `npm ci` + `semantic-release`. `workflow_dispatch` se mantiene para reintentos manuales (ref por defecto). Así un release nunca corre en paralelo con el CI que lo valida. El step final imprime el tag nuevo (`git describe --tags --abbrev=0`) y lo relaciona con la imagen `sha-<built commit>` en el summary; no retaggea ECR (semantic-release etiqueta su commit de CHANGELOG, no el commit construido).
 - **Required check:** `ci-required` en `pipeline.yml` hace `needs` de todos los jobs (incluidos `migrations`, `deploy-staging` y `deploy-prod`) y falla si algún `needs.*.result` es `failure`/`cancelled` (`skipped` OK). Branch protection debe exigir solo ese check.
-- **Teardown:** `teardown.yml` `schedule 23 UTC` (solo si `vars.AUTO_CLEANUP_ENABLED == 'true'`) + `workflow_dispatch` `confirm=destroy` + `environment=destroy` + prod guard `if: environment != prod` + `init -backend-config=environments/backend-*.hcl` + `destroy -var-file=environments/*.tfvars` (Fase 7.8). La identidad OIDC vive en `terraform/bootstrap/` con `prevent_destroy` y backend propio (`environments/backend-bootstrap-*.hcl`, `key=bootstrap.tfstate`); no se destruye (`docs/runbooks/bootstrap.md`).
+- **Teardown:** `teardown.yml` `schedule 23 UTC` (solo si `vars.AUTO_CLEANUP_ENABLED == 'true'`) + `workflow_dispatch` `confirm=destroy` + `environment=destroy` + prod guard `if: environment != prod` + `init -backend-config=environments/backend-*.hcl` + `destroy -var-file=environments/*.tfvars`. La identidad OIDC vive en `terraform/bootstrap/` con `prevent_destroy` y backend propio (`environments/backend-bootstrap-*.hcl`, `key=bootstrap.tfstate`); no se destruye (`docs/runbooks/bootstrap.md`).
 
-## Observabilidad (Fase 9) + Scale metrics (Fase 10)
+## Observabilidad + Scale metrics (Fase 10)
 
 - `logger.js:14` JSON `timestamp/level/service/message/requestId` via `AsyncLocalStorage` (`logger.js:14` + `middleware.js:12` `enterWith`) → CloudWatch `/ecs/*` `retention 7d dev / 90d prod` (`compute/main.tf:110`).
 - `observability.tf:34-250` metric filters `ServiceErrorCount` + `HttpLatency` (`$.ms`) + `Http5xxCount` (`$.status >=500`) → base alarms `>10/5m` `p95>500ms` `5xx>10/5m` `DBConnections>80` (`AWS/RDS`) plus conditional SQS backlog/age/DLQ alarms → SNS `alert_email`.
@@ -160,27 +160,27 @@ Ver `README.md:29-76` (mermaid) y `ADR-001` para coste $0 (public subnets sin NA
 - **Autoscaling:** `aws_appautoscaling_target` `1-4` `policy cpu 70%` + `memory 80%` (`compute/main.tf:296`) toggle `enable_autoscaling` — `desired_count = min` + `ignore_changes` para no driftear.
 - **Cache:** `cache.js:1` `ioredis` `REDIS_URL` o memory LRU `30s` + `productos.js:15` `X-Cache` + `ElastiCache redis` `cache.t3.micro` (`cache.tf:1` `enable_redis`).
 - **Queue:** `ordenes.js` y `stock.js` persisten eventos en `outbox_events` dentro de la transacción de dominio; `queue.js` reclama con `FOR UPDATE SKIP LOCKED`, publica a SQS con backoff y deja fallos para la DLQ. Stock arranca el relay y `startConsumer` cuando existe `SQS_QUEUE_URL`; `inbox_events` hace idempotente el efecto antes de borrar el mensaje.
-- **HTTP decoupling:** `ordenes.js:23` `PRODUCTOS_URL=http://productos.erp.local:3001` (Cloud Map) o `http://productos:3001` compose + `circuitBreaker.js:1` `CLOSED→OPEN→HALF_OPEN` + fallback DB.
+- **HTTP decoupling:** `ordenes.js:23` `PRODUCTOS_URL` (`http://productos:3001` in compose, loopback in the single ECS task) + `circuitBreaker.js:1` `CLOSED→OPEN→HALF_OPEN` + fallback DB.
 - **Stock TX:** `stock.js:42` `BEGIN; SELECT FOR UPDATE; INSERT; COMMIT` + `409` si insufficient + publish `stock.actualizado`.
 - **Resiliencia verif:** `scripts/chaos.sh:1` kill/latency/cache/409 + `scripts/k6/resilience.js:1` 50 rps p95<300ms.
 - Ver `docs/adr/ADR-004-scaling-strategy.md:1` coste completo prod ~$64 vs dev $0 FinOps.
 
-## Producto & Portfolio Polish (Fase 11)
+## Delivery features
 
 - **BFF:** `services/ordenes/src/routes/ordenes.js:152` `GET /:id?include=producto` (`_bff: "orden+producto aggregated"` + fallback DB) + `services/gateway/src/index.js:55` `GET /bff/ordenes/:id` dual `CircuitBreaker` agregación `orden` + `producto` + `nginx.conf:102` `location /api/v1/bff/ordenes` `proxy_pass gateway:3004` (local) / `127.0.0.1:3004` (ECS); gateway incluido en el stack base.
 - **Frontend:** `frontend/{index.html,app.js,styles.css,Dockerfile}` static dashboard (Fase 11.2) `http://localhost:8080` (`--profile frontend`) consume `GET /api/v1/...` + `X-Cache` + `BFF include` + `409` handling + `X-Request-Id` + `frontend/README.md:1`.
-- **Demo:** `docs/demo.md:1` guion de 2m (portfolio, sin video publicado) + capturas reales en `docs/screenshots/` (`aws_console.png/cloudwatch.png/github_actions.png/json_*.png`).
-- **Badges:** `README.md:3` coverage `>80%` + OpenAPI 3.1 + trivy + prettier + release (`pipeline.yml` `coverage` Fase 4.7 + `trivy` Fase 6.3).
+- **Demo:** `docs/demo.md:1` is a 2-minute walkthrough; `docs/screenshots/` contains real development-environment captures.
+- **Badges:** `README.md:3` coverage ratchets + OpenAPI 3.1 + trivy + prettier + release (`pipeline.yml` `coverage` Fase 4.7 + `trivy` Fase 6.3).
 - **ADRs:** `docs/adr/ADR-005-monorepo-shared-kernel.md:1` (Fase 2) + `ADR-006-openapi-versioning.md:1` (Fase 3) + `ADR-README` index (Fase 11.5).
 - **Release:** `package.json` `release` `semantic-release` + `CHANGELOG.md` + `.releaserc.json` (`commit-analyzer/changelog/github/git`). `.github/workflows/release.yml` ya no corre en cada push: se gatilla por `workflow_run` de `CI/CD Pipeline` y solo publica tags `v*` si ese run fue un push exitoso a `main` (Fase 11.6).
-- **Interview:** `docs/interview.md:1` 17 Q&A rollback/FinOps/decoupling/cache/BFF/WAF/observabilidad (Fase 11.7) — 30m prep senior.
-- Ver `docs/interview.md:7` “¿Por qué monorepo?” + `docs/demo.md:70` comandos demo.
+- **Design FAQ:** `docs/design-faq.md:1` answers about rollback, FinOps, decoupling, cache, BFF and observability.
+- Ver `docs/design-faq.md:7` “¿Por qué monorepo?” + `docs/demo.md:70` comandos demo.
 
 ## Roadmap
 
-El roadmap vive en issues y ADRs. **Fases 1-11 completadas:** higiene (1) → compose+monorepo (2) → hardening API (3) → testing (4) → datos enterprise (5) → CI (6) → infra multi-env (7) → sec profunda (8) → observabilidad (9) → scale & resiliencia (10) → producto & portfolio polish (11) _shippable senior_. No hay archivo de plan gitignored: si un dato no está en `docs/`, no es verificable.
+See [`ROADMAP.md`](../ROADMAP.md) and the issue tracker. The project deliberately keeps no hidden roadmap file: anything not in `docs/` is not verifiable.
 
-## Runbooks & Portfolio (Fase 7.9 + 8.6 + 9.8 + 10.8 + 11)
+## Runbooks and operations
 
 - `docs/runbooks/deploy.md:1` — flujo dev→staging→prod, environments/approvals, variables, smoke + `deploy.sh` digest/lock
 - `docs/runbooks/rollback.md:1` — rollback automático circuit breaker vs manual `IMAGE_TAG=sha-prev` + límite de migraciones
@@ -193,7 +193,7 @@ El roadmap vive en issues y ADRs. **Fases 1-11 completadas:** higiene (1) → co
 - `docs/runbooks/restore.md:1` + `scripts/restore-drill.sh:1` — RTO/RPO, PITR/snapshot y drill de restore (Fase 3A)
 - `terraform/budgets.tf:1` — budget mensual por entorno + alertas 50/80/100% (Fase 3A)
 - `scripts/chaos.sh:1` + `scripts/k6/resilience.js:1` — resilience kill/cache/circuit 50 rps (Fase 10.7)
-- `docs/demo.md:1` — guion de 2m (portfolio, sin video publicado) + `frontend/index.html` `http://localhost:8080` + `GET /ordenes/:id?include=producto` BFF (Fase 11.3)
-- `docs/interview.md:1` — 17 Q&A rollback/FinOps/BFF/cache/WAF (Fase 11.7)
+- `docs/demo.md:1` — 2-minute walkthrough + `frontend/index.html` at `http://localhost:8080` + BFF `GET /ordenes/:id?include=producto`
+- `docs/design-faq.md:1` — design Q&A (rollback, FinOps, BFF, cache, WAF)
 - `docs/adr/ADR-005-monorepo-shared-kernel.md:1` + `ADR-006-openapi-versioning.md:1` — monorepo + OpenAPI (Fase 11.5)
 - `.releaserc.json` + `CHANGELOG.md` + `.github/workflows/release.yml` — semantic-release tags `v*` solo tras un `workflow_run` exitoso de `CI/CD Pipeline` en `main` (Fase 11.6)

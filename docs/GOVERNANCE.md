@@ -1,4 +1,4 @@
-# Governance — ERP Pipeline
+# Governance
 
 > Reglas de colaboración para un equipo de 3-5 personas. El objetivo es que un
 > cambio no llegue a `main` sin revisión, CI verde y una explicación del riesgo.
@@ -10,15 +10,15 @@
 La rama `main` es la única rama de integración y despliegue. Se protege con un
 **ruleset de repositorio** (Settings → Rules → Rulesets) con estas reglas:
 
-| Regla                           | Configuración                                          | Por qué                                                    |
-| ------------------------------- | ------------------------------------------------------ | ---------------------------------------------------------- |
-| Require a pull request          | 1 aprobación, dismiss stale reviews, code-owner review | Evita pushes directos y reviews obsoletas.                 |
-| Require status checks           | `CI required` (strict)                                 | Un check único y estable; ver §2.                          |
-| Require conversation resolution | activo                                                 | Ningún comentario abierto llega a `main`.                  |
-| Block force pushes              | `non_fast_forward`                                     | El historial de `main` es inmutable.                       |
-| Require linear history          | activo                                                 | Squash/rebase; sin merges con dos padres.                  |
-| Prevent deletion                | `deletion`                                             | `main` no se puede borrar por accidente ni por API.        |
-| Merge queue (opcional)          | squash, 1-5 entries                                    | Serializa merges y evita que dos PRs verdes rompan `main`. |
+| Regla                           | Configuración                                                                  | Por qué                                                                                                     |
+| ------------------------------- | ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| Require a pull request          | 1 aprobación, dismiss stale reviews, code-owner review desactivado por defecto | Evita pushes directos y reviews obsoletas; activar el code-owner review al reemplazar `.github/CODEOWNERS`. |
+| Require status checks           | `CI required` (strict)                                                         | Un check único y estable; ver §2.                                                                           |
+| Require conversation resolution | activo                                                                         | Ningún comentario abierto llega a `main`.                                                                   |
+| Block force pushes              | `non_fast_forward`                                                             | El historial de `main` es inmutable.                                                                        |
+| Require linear history          | activo                                                                         | Squash/rebase; sin merges con dos padres.                                                                   |
+| Prevent deletion                | `deletion`                                                                     | `main` no se puede borrar por accidente ni por API.                                                         |
+| Merge queue (opcional)          | squash, 1-5 entries                                                            | Serializa merges y evita que dos PRs verdes rompan `main`.                                                  |
 
 La lista de required checks se reduce a **`CI required`** a propósito: es el job
 `ci-required` de `.github/workflows/pipeline.yml`, que agrega todos los jobs con
@@ -33,15 +33,15 @@ El artefacto versionado es `.github/rulesets/main.json`. No se aplica desde CI:
 ```bash
 # Crear el ruleset (una vez). Requiere permiso admin sobre el repo.
 gh api --method POST \
-  repos/Francisco-cor/Pipeline_CI-CD_IaC/rulesets \
+  repos/your-org/your-repo/rulesets \
   --input .github/rulesets/main.json
 
 # Verificarlo
-gh api repos/Francisco-cor/Pipeline_CI-CD_IaC/rulesets
+gh api repos/your-org/your-repo/rulesets
 
 # Actualizar uno existente (reemplazar <id>)
 gh api --method PUT \
-  repos/Francisco-cor/Pipeline_CI-CD_IaC/rulesets/<id> \
+  repos/your-org/your-repo/rulesets/<id> \
   --input .github/rulesets/main.json
 ```
 
@@ -111,8 +111,10 @@ Reglas de review:
 
 ## 5. Ownership
 
-`.github/CODEOWNERS` define el owner por defecto (`@Francisco-cor`) y reglas por
-dominio. En un equipo de 3-5 personas el split sugerido es:
+`.github/CODEOWNERS` is a template: replace the placeholder teams with real
+GitHub users/teams before enabling code-owner review. The ruleset ships with
+`require_code_owner_review: false` because GitHub silently ignores unknown
+owners and would otherwise block every PR. En un equipo de 3-5 personas el split sugerido es:
 
 | Dominio                  | Paths                                                 | Owner sugerido      |
 | ------------------------ | ----------------------------------------------------- | ------------------- |
@@ -122,9 +124,9 @@ dominio. En un equipo de 3-5 personas el split sugerido es:
 | Frontend / edge          | `frontend`, `nginx`                                   | `@org/erp-frontend` |
 | Documentación / política | `docs`, `README.md`, `CONTRIBUTING.md`, `SECURITY.md` | `@org/erp-docs`     |
 
-Los handles de equipo son sugerencias: GitHub ignora silenciosamente un team
-que no existe, así que se mantiene `@Francisco-cor` como fallback hasta crear el
-equipo en la organización. Ver los comentarios de `.github/CODEOWNERS`.
+Los handles de equipo son sugerencias. GitHub ignora silenciosamente un team
+que no existe, por eso el ruleset no exige code-owner review hasta que se
+reemplacen los placeholders de `.github/CODEOWNERS`.
 
 ## 6. Merge queue (opcional)
 
