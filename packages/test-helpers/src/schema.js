@@ -45,7 +45,8 @@ async function prepareSchema(options = {}) {
   const migrationsDir = options.migrationsDir || MIGRATIONS_DIR;
 
   if (!schema) throw new Error('TEST_DB_SCHEMA is not set; refusing to write the public schema');
-  if (!connectionString) throw new Error('DATABASE_URL is not set; integration tests need PostgreSQL');
+  if (!connectionString)
+    throw new Error('DATABASE_URL is not set; integration tests need PostgreSQL');
 
   const client = new Client({ connectionString });
   await client.connect();

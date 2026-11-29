@@ -7,6 +7,8 @@
 // Usage: node scripts/check-migrations.js [sql-dir]
 'use strict';
 
+/* eslint-disable no-console -- CLI diagnostics go to stdout/stderr */
+
 const fs = require('fs');
 const path = require('path');
 

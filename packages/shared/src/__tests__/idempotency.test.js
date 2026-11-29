@@ -1,12 +1,13 @@
 'use strict';
 
+// Keep this write suite out of the developer's public schema. The variable must
+// be set before ../db creates the pool (it reads TEST_DB_SCHEMA at load time).
+process.env.TEST_DB_SCHEMA = 'test_shared_idem';
+
 const express = require('express');
 const request = require('supertest');
 
-// Keep this write suite out of the developer's public schema.
-process.env.TEST_DB_SCHEMA = 'test_shared_idem';
 const { prepareSchema } = require('../../../../packages/test-helpers/src/schema');
-
 const pool = require('../db');
 const { errorHandler } = require('../errors');
 const { cleanupIdempotencyKeys, hashBody, idempotency } = require('../idempotency');

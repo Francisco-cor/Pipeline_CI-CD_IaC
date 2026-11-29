@@ -8,7 +8,12 @@ const path = require('path');
 function serviceKey() {
   const fromNpm = String(process.env.npm_package_name || '');
   const base = fromNpm ? fromNpm.replace(/^svc-/, '') : path.basename(process.cwd());
-  return base.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'tests';
+  return (
+    base
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '') || 'tests'
+  );
 }
 
 const worker = Number(process.env.JEST_WORKER_ID) || 1;

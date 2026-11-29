@@ -8,6 +8,8 @@
 // Usage: DATABASE_URL=postgresql://... node scripts/check-data-model.js
 'use strict';
 
+/* eslint-disable no-console -- CLI diagnostics go to stdout/stderr */
+
 const fs = require('fs');
 const path = require('path');
 
