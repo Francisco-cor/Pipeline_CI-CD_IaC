@@ -33,6 +33,8 @@ class CircuitBreaker {
     this.successes = 0;
     this.nextAttempt = 0;
     this.totalCount = 0;
+    this.halfOpenInFlight = false;
+    this.generation = 0;
   }
 
   getState() {
@@ -50,14 +52,36 @@ class CircuitBreaker {
       }
       this.state = STATE.HALF_OPEN;
       this.successes = 0;
+      this.halfOpenInFlight = false;
     }
 
+    if (this.state === STATE.HALF_OPEN) {
+      // Only one trial call may leave the circuit in HALF_OPEN. Concurrent
+      // callers fail fast instead of stampeding the recovered dependency.
+      if (this.halfOpenInFlight) {
+        const err = new Error('Circuit breaker is HALF_OPEN (probe in flight)');
+        err.code = 'CIRCUIT_OPEN';
+        err.statusCode = 503;
+        throw err;
+      }
+      this.halfOpenInFlight = true;
+    }
+
+    const generation = this.generation;
     try {
       const result = await this.action(...args);
-      this.onSuccess();
+      // A result from before a trip belongs to an older generation and must
+      // not close/advance the new state.
+      if (generation === this.generation) {
+        this.halfOpenInFlight = false;
+        this.onSuccess();
+      }
       return result;
     } catch (err) {
-      this.onFailure();
+      if (generation === this.generation) {
+        this.halfOpenInFlight = false;
+        this.onFailure();
+      }
       throw err;
     }
   }
@@ -90,6 +114,8 @@ class CircuitBreaker {
   }
 
   trip() {
+    this.generation += 1;
+    this.halfOpenInFlight = false;
     this.state = STATE.OPEN;
     this.nextAttempt = Date.now() + this.timeout;
     this.failures = 0;
@@ -110,6 +136,7 @@ class CircuitBreaker {
       state: this.state,
       failures: this.failures,
       successes: this.successes,
+      halfOpenInFlight: this.halfOpenInFlight,
       nextAttempt: this.nextAttempt,
       totalCount: this.totalCount,
     };
