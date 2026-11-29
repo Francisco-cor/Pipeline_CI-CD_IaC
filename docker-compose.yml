@@ -43,8 +43,8 @@ services:
   redis:
     image: redis:7-alpine
     container_name: erp-redis
-    ports:
-      - '${REDIS_PORT:-6379}:6379'
+    # No host port: only the compose services need Redis. Publishing 6379
+    # collides with a local Redis and broadens the exposed surface.
     command: redis-server --save "" --appendonly no
     healthcheck:
       test: ['CMD', 'redis-cli', 'ping']
@@ -54,6 +54,7 @@ services:
     restart: unless-stopped
 
   productos:
+    init: true
     build:
       context: .
       dockerfile: services/productos/Dockerfile
@@ -91,6 +92,7 @@ services:
     restart: unless-stopped
 
   ordenes:
+    init: true
     build:
       context: .
       dockerfile: services/ordenes/Dockerfile
@@ -128,6 +130,7 @@ services:
     restart: unless-stopped
 
   stock:
+    init: true
     build:
       context: .
       dockerfile: services/stock/Dockerfile
@@ -192,6 +195,7 @@ services:
   # parse time, so it must be part of the default stack instead of an optional
   # profile; the frontend remains optional below.
   gateway:
+    init: true
     build:
       context: .
       dockerfile: services/gateway/Dockerfile
@@ -241,6 +245,12 @@ services:
     depends_on:
       nginx:
         condition: service_healthy
+    healthcheck:
+      test: ['CMD-SHELL', 'wget -qO- http://127.0.0.1:8080/ || exit 1']
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     restart: unless-stopped
 
 volumes:
