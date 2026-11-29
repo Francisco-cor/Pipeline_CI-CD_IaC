@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: MIT
+# yamllint config for CI configuration. Line length is off because workflow
+# expressions and action pins are often longer than 120 columns.
+extends: relaxed
+rules:
+  line-length: disable
+  truthy:
+    allowed-values: ['true', 'false', 'on']
+  comments:
+    min-spaces-from-content: 1

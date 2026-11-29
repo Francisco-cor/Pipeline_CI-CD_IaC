@@ -103,24 +103,28 @@ jobs:
             productos:
               - 'services/productos/**'
               - 'packages/shared/**'
+              - 'certs/**'
               - 'package.json'
               - 'package-lock.json'
               - 'services/productos/Dockerfile'
             ordenes:
               - 'services/ordenes/**'
               - 'packages/shared/**'
+              - 'certs/**'
               - 'package.json'
               - 'package-lock.json'
               - 'services/ordenes/Dockerfile'
             stock:
               - 'services/stock/**'
               - 'packages/shared/**'
+              - 'certs/**'
               - 'package.json'
               - 'package-lock.json'
               - 'services/stock/Dockerfile'
             gateway:
               - 'services/gateway/**'
               - 'packages/shared/**'
+              - 'certs/**'
               - 'package.json'
               - 'package-lock.json'
               - 'services/gateway/Dockerfile'
@@ -128,6 +132,7 @@ jobs:
               - 'nginx/**'
             migrations:
               - 'migrations/**'
+              - 'certs/**'
               # The migrations image is built from the repo root, so changes
               # to the ignore rules can break it without touching migrations/.
               - '.dockerignore'
@@ -138,6 +143,7 @@ jobs:
               - 'packages/**'
               - 'nginx/**'
               - 'migrations/**'
+              - 'certs/**'
               - 'package.json'
               - 'package-lock.json'
             # Heavy jobs (audit/test/trivy-fs) only need to run when there is
@@ -148,6 +154,7 @@ jobs:
               - 'migrations/**'
               - 'nginx/**'
               - 'frontend/**'
+              - 'scripts/**'
               - 'package.json'
               - 'package-lock.json'
             # e2e rebuilds the whole compose stack, so it only runs when the
@@ -160,7 +167,8 @@ jobs:
               - 'frontend/**'
               - 'docker-compose.yml'
               - 'docker-compose.override.yml'
-              - 'scripts/e2e.sh'
+              - 'certs/**'
+              - 'scripts/**'
               - 'package.json'
               - 'package-lock.json'
 
@@ -233,6 +241,44 @@ jobs:
         run: |
           echo "## Prettier check" >> $GITHUB_STEP_SUMMARY
           echo "- prettier --check passed" >> $GITHUB_STEP_SUMMARY
+
+  # ---------------------------------------------------------------------------
+  # Job 1b.0: Operations lint — workflows, shell and YAML
+  # actionlint catches expression/context errors that would otherwise fail at
+  # runtime; shellcheck covers the deploy/restore/chaos scripts; yamllint keeps
+  # workflow and compose syntax readable. The RDS CA check runs here because a
+  # placeholder bundle silently breaks production migrations.
+  # ---------------------------------------------------------------------------
+  lint-ops:
+    name: Ops lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Validate RDS CA bundle
+        run: bash scripts/check-rds-ca.sh
+
+      - name: ShellCheck
+        run: |
+          shellcheck --version
+          shellcheck --severity=error scripts/*.sh .githooks/pre-commit
+
+      - name: Yamllint
+        run: |
+          pip install --disable-pip-version-check yamllint==1.35.1
+          yamllint -c .yamllint.yml .github/workflows .github/dependabot.yml docker-compose.yml docker-compose.override.yml
+
+      - name: Install actionlint
+        env:
+          ACTIONLINT_VERSION: 1.7.7
+        run: |
+          set -euo pipefail
+          curl -sSfL "https://raw.githubusercontent.com/rhysd/actionlint/${ACTIONLINT_VERSION}/scripts/download-actionlint.bash" | bash -s -- "${ACTIONLINT_VERSION}"
+          echo "$PWD" >> "$GITHUB_PATH"
+
+      - name: Actionlint
+        run: actionlint -shellcheck= -color
 
   # ---------------------------------------------------------------------------
   # Job 1b.0: Documentation links (Fase 4)
@@ -369,6 +415,25 @@ jobs:
           fi
           echo "Idempotency OK: $skipped migrations skipped on the second run."
 
+      - name: Assert stock ledger reconciles
+        run: |
+          set -euo pipefail
+          mismatches=$(psql "$DATABASE_URL" -tAc "
+            SELECT count(*) FROM (
+              SELECT p.id
+              FROM productos p
+              LEFT JOIN movimientos_stock m ON m.producto_id = p.id
+              GROUP BY p.id, p.stock
+              HAVING p.stock <> COALESCE(SUM(
+                CASE WHEN m.tipo = 'entrada' THEN m.cantidad ELSE -m.cantidad END
+              ), 0)
+            ) mismatched")
+          echo "stock ledger mismatches: ${mismatches}"
+          if [ "${mismatches}" != "0" ]; then
+            echo "ERROR: productos.stock does not match movimientos_stock after migrations." >&2
+            exit 1
+          fi
+
       - name: Migrations summary
         if: always()
         run: |
@@ -502,7 +567,12 @@ jobs:
     timeout-minutes: 15
     strategy:
       matrix:
-        service: [productos, ordenes, stock, gateway]
+        include:
+          - { service: shared, workspace: '@erp/shared', dir: packages/shared }
+          - { service: productos, workspace: svc-productos, dir: services/productos }
+          - { service: ordenes, workspace: svc-ordenes, dir: services/ordenes }
+          - { service: stock, workspace: svc-stock, dir: services/stock }
+          - { service: gateway, workspace: svc-gateway, dir: services/gateway }
       fail-fast: false
 
     services:
@@ -531,33 +601,32 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
-          cache-dependency-path: |
-            migrations/package-lock.json
-            services/${{ matrix.service }}/package-lock.json
+          cache-dependency-path: package-lock.json
+
+      - name: Install workspace dependencies
+        run: npm ci --silent
 
       - name: Run database migrations
-        run: npm ci --silent && node run.js
-        working-directory: migrations
+        run: node migrations/run.js
 
-      - name: Test svc-${{ matrix.service }} (coverage)
-        run: npm ci --silent && npm test -- --coverage --coverageReporters=lcov --coverageReporters=text
-        working-directory: services/${{ matrix.service }}
+      - name: Test ${{ matrix.service }} (coverage ratchet)
+        run: npm test --workspace ${{ matrix.workspace }} -- --coverage --coverageReporters=lcov --coverageReporters=text
 
       - name: Upload coverage
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: coverage-${{ matrix.service }}
-          path: services/${{ matrix.service }}/coverage
+          path: ${{ matrix.dir }}/coverage
           retention-days: 7
 
       - name: Coverage summary
         if: always()
         run: |
           echo "## Test ${{ matrix.service }}" >> $GITHUB_STEP_SUMMARY
-          echo "- jest --coverage passed" >> $GITHUB_STEP_SUMMARY
-          if [ -f "services/${{ matrix.service }}/coverage/lcov.info" ]; then echo "- lcov uploaded" >> $GITHUB_STEP_SUMMARY; fi
-          if [ -f "services/${{ matrix.service }}/coverage/coverage-summary.json" ]; then cat "services/${{ matrix.service }}/coverage/coverage-summary.json" | head -n 30 >> $GITHUB_STEP_SUMMARY || true; fi
+          echo "- jest --coverage passed with the per-workspace ratchet" >> $GITHUB_STEP_SUMMARY
+          if [ -f "${{ matrix.dir }}/coverage/lcov.info" ]; then echo "- lcov uploaded" >> $GITHUB_STEP_SUMMARY; fi
+          if [ -f "${{ matrix.dir }}/coverage/coverage-summary.json" ]; then head -n 30 "${{ matrix.dir }}/coverage/coverage-summary.json" >> $GITHUB_STEP_SUMMARY || true; fi
 
   # ---------------------------------------------------------------------------
   # Job 2.5: e2e smoke (compose → nginx → servicios)
@@ -1186,6 +1255,7 @@ jobs:
       - changes
       - lint
       - format
+      - lint-ops
       - docs-links
       - migrations-build
       - migrations
@@ -1207,8 +1277,12 @@ jobs:
       - name: Check dependency results
         env:
           NEEDS: ${{ toJSON(needs) }}
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
         run: |
+          set -euo pipefail
           echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+
           failures=$(echo "$NEEDS" | jq -r \
             'to_entries[] | select(.value.result == "failure" or .value.result == "cancelled") | "\(.key)=\(.value.result)"')
           if [ -n "$failures" ]; then
@@ -1216,4 +1290,38 @@ jobs:
             echo "$failures" >&2
             exit 1
           fi
-          echo "All required jobs passed or were skipped."
+
+          # A skipped job is legitimate only when its own path filter says so.
+          # These assertions prevent a misconfigured filter from turning the
+          # required check green while tests/build/deploy never ran.
+          require_success() {
+            local job="$1" gate="$2" result
+            result=$(echo "$NEEDS" | jq -r --arg job "$job" '.[$job].result // "missing"')
+            if [ "$result" != "success" ]; then
+              echo "ERROR: $job must succeed when $gate (got '$result')." >&2
+              return 1
+            fi
+          }
+
+          code=$(echo "$NEEDS" | jq -r '.changes.outputs.code')
+          e2e=$(echo "$NEEDS" | jq -r '.changes.outputs.e2e')
+          any_service=$(echo "$NEEDS" | jq -r '.changes.outputs.any_service')
+          migrations=$(echo "$NEEDS" | jq -r '.changes.outputs.migrations')
+          terraform=$(echo "$NEEDS" | jq -r '.changes.outputs.terraform')
+
+          [ "$code" = "true" ] && require_success test "code changed"
+          [ "$code" = "true" ] && require_success audit "code changed"
+          [ "$code" = "true" ] && require_success trivy-fs "code changed"
+          [ "$e2e" = "true" ] && require_success e2e "the runtime surface changed"
+          [ "$terraform" = "true" ] && require_success terraform "terraform changed"
+          if [ "$EVENT" = "pull_request" ] && [ "$migrations" = "true" ]; then
+            require_success migrations "migrations changed"
+            require_success migrations-build "migrations changed"
+          fi
+          if [ "$EVENT" = "push" ] && [ "$REF" = "refs/heads/main" ] && [ "$any_service" = "true" ]; then
+            require_success build "a service changed on main"
+            require_success trivy-image "a service changed on main"
+            require_success deploy "a service changed on main"
+          fi
+
+          echo "All required jobs passed; every skip matches its path filter."
