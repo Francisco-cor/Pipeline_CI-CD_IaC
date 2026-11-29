@@ -59,7 +59,6 @@ router.post(
         producto_id,
       ]);
       if (prod.rows.length === 0) {
-        await client.query('ROLLBACK');
         throw new AppError(404, 'NOT_FOUND', `producto ${producto_id} not found`);
       }
 
@@ -87,8 +86,9 @@ router.post(
       } catch (_e) {
         // ignore
       }
-      // Mapea trigger exception stock insuficiente → 409
-      if (err.message && err.message.includes('stock insuficiente')) {
+      // The shared normalizer also maps the trigger exception to 409, but
+      // keep the explicit domain code here so the contract stays visible.
+      if (String(err.message || '').includes('stock insuficiente')) {
         return next(new AppError(409, 'STOCK_CONFLICT', err.message));
       }
       next(err);
