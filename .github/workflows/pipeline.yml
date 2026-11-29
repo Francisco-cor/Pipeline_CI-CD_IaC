@@ -267,7 +267,7 @@ jobs:
       - name: Migration lint
         run: |
           node scripts/check-migrations.js
-          node --test scripts/__tests__/
+          node --test scripts/__tests__/*.test.js
 
       - name: Yamllint
         run: |

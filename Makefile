@@ -155,7 +155,7 @@ sec-scan:
 verify: lint format-check
 	bash scripts/check-rds-ca.sh
 	node scripts/check-migrations.js
-	node --test scripts/__tests__/
+	node --test scripts/__tests__/*.test.js
 	docker compose config -q && echo "compose config: ok"
 	terraform -chdir=terraform fmt -check -recursive && echo "terraform fmt: ok" || (echo "terraform fmt: run 'make tf-fmt'" && exit 1)
 	terraform -chdir=terraform init -backend=false -input=false >/dev/null && terraform -chdir=terraform validate -no-color && echo "terraform validate: ok"
