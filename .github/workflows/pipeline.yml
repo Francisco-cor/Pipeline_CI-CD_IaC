@@ -266,7 +266,9 @@ jobs:
 
       - name: Yamllint
         run: |
-          pip install --disable-pip-version-check yamllint==1.35.1
+          python3 -m venv .venv-yamllint
+          . .venv-yamllint/bin/activate
+          pip install --disable-pip-version-check --quiet yamllint==1.35.1
           yamllint -c .yamllint.yml .github/workflows .github/dependabot.yml docker-compose.yml docker-compose.override.yml
 
       - name: Install actionlint
