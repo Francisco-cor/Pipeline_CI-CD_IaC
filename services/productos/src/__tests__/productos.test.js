@@ -1,5 +1,6 @@
 'use strict';
 
+const { cache } = require('@erp/shared');
 const { productoFactory } = require('@erp/test-helpers');
 const request = require('supertest');
 
@@ -349,5 +350,32 @@ describe('Productos API — resource and diagnostic branches', () => {
     if (previous === undefined) delete process.env.CACHE_ENABLED;
     else process.env.CACHE_ENABLED = previous;
     expect(res.status).toBe(500);
+  });
+});
+
+describe('Productos API — cache offset guard', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+    cache._resetForTests();
+  });
+
+  it('caches normal pages and bypasses the cache for deep pages', async () => {
+    cache._resetForTests();
+    const setSpy = jest.spyOn(cache, 'set');
+
+    const normal = await request(app).get('/productos?page=2&limit=5');
+    expect(normal.status).toBe(200);
+    expect(normal.headers['x-cache']).toBe('MISS');
+    expect(setSpy).toHaveBeenCalledWith(
+      'productos:list:2:5:created_at_desc',
+      expect.objectContaining({ total: expect.any(Number), body: expect.any(Object) }),
+      Number(process.env.CACHE_TTL) || 30
+    );
+
+    setSpy.mockClear();
+    const deep = await request(app).get('/productos?page=10000&limit=100');
+    expect(deep.status).toBe(200);
+    expect(deep.headers['x-cache']).toBe('BYPASS');
+    expect(setSpy).not.toHaveBeenCalled();
   });
 });

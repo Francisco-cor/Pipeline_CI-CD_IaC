@@ -25,6 +25,11 @@ function productosCacheKey(page, limit, sort) {
   return `productos:list:${page}:${limit}:${sort}`;
 }
 
+// Deep pages are valid responses but not worth a Redis key: the page*limit
+// space is ~1M combinations and a reader could fill the cache. Only cache
+// offsets up to this bound; deeper pages are served uncached (X-Cache: BYPASS).
+const MAX_CACHEABLE_OFFSET = 10000;
+
 // GET /productos — paginated (Fase 3.7) + cache Redis/memory (Fase 10.5)
 router.get('/', async (req, res, next) => {
   try {
@@ -33,7 +38,8 @@ router.get('/', async (req, res, next) => {
 
     // Si cache está deshabilitado (CACHE_ENABLED=false) skip
     const cacheEnabled = process.env.CACHE_ENABLED !== 'false';
-    if (cacheEnabled) {
+    const cacheable = offset <= MAX_CACHEABLE_OFFSET;
+    if (cacheEnabled && cacheable) {
       const key = productosCacheKey(page, limit, sort);
       const cached = await cache.get(key);
       if (cached) {
@@ -63,9 +69,13 @@ router.get('/', async (req, res, next) => {
     };
 
     if (cacheEnabled) {
-      const key = productosCacheKey(page, limit, sort);
-      await cache.set(key, { body, total }, Number(process.env.CACHE_TTL) || 30);
-      res.set('X-Cache', 'MISS');
+      if (cacheable) {
+        const key = productosCacheKey(page, limit, sort);
+        await cache.set(key, { body, total }, Number(process.env.CACHE_TTL) || 30);
+        res.set('X-Cache', 'MISS');
+      } else {
+        res.set('X-Cache', 'BYPASS');
+      }
     }
 
     res.json(body);
