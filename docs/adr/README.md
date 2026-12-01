@@ -14,6 +14,7 @@
 | [ADR-006](ADR-006-openapi-versioning.md)            | OpenAPI 3.1 + versionado `/api/v1` + paginación + `AppError`                           | Accepted               | 2026-09-02 |
 | [ADR-007](ADR-007-security-model.md)                | Security model — auth/RBAC, audit, diagnostics y fronteras de confianza                | Accepted               | 2026-11-13 |
 | [ADR-008](ADR-008-single-tenancy.md)                | Single-tenancy per deployment — `tenant_id` is attribution, not isolation              | Accepted               | 2026-11-29 |
+| [ADR-009](ADR-009-retention.md)                     | Retention and archival for audit/outbox/inbox — batched, NDJSON, no partitioning yet   | Accepted               | 2026-12-01 |
 
 ## Cómo proponer un ADR
 
