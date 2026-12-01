@@ -84,6 +84,7 @@ jobs:
   changes:
     name: Detect changes
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       productos: ${{ steps.filter.outputs.productos }}
       ordenes: ${{ steps.filter.outputs.ordenes }}
@@ -254,6 +255,8 @@ jobs:
   # workflow and compose syntax readable. The RDS CA check runs here because a
   # placeholder bundle silently breaks production migrations. The actionlint
   # release asset is verified against a pinned SHA256 before execution.
+  # scripts/check-workflows.js enforces the pipeline policy invariants; it runs
+  # after the root install because it uses the js-yaml from the dependency tree.
   # ---------------------------------------------------------------------------
   lint-ops:
     name: Ops lint
@@ -261,6 +264,15 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install (root)
+        run: npm ci --silent
 
       - name: Validate RDS CA bundle
         run: bash scripts/check-rds-ca.sh
@@ -298,6 +310,9 @@ jobs:
 
       - name: Actionlint
         run: actionlint -shellcheck= -color
+
+      - name: Workflow policy checks
+        run: node scripts/check-workflows.js
 
   # ---------------------------------------------------------------------------
   # Job 1b.0: Documentation links (Fase 4)

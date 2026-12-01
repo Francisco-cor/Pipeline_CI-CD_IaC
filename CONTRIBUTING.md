@@ -58,6 +58,7 @@ If Docker is unavailable, the minimum is:
 make lint
 make format-check
 make docs-links
+node scripts/check-workflows.js # workflow policy invariants
 make test-unit
 ```
 
@@ -104,7 +105,7 @@ make test-unit
 - Fill in the PR template, including how to reproduce the change and the
   residual risk.
 - `CI required` is the only required check; it aggregates lint, format, tests,
-  e2e, security scans, Terraform checks and docs links.
+  e2e, security scans, Terraform checks, workflow policy and docs links.
 - Release is automated from `main` by semantic-release after a successful
   pipeline run; do not edit `CHANGELOG.md` by hand.
 
