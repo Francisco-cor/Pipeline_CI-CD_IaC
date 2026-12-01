@@ -40,6 +40,9 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await pool.query('DELETE FROM idempotency_keys WHERE scope = $1', [scope]);
+  // This suite owns a fixed schema (set above) instead of the per-service
+  // worker schemas, so the Jest globalTeardown cannot infer its name.
+  await pool.query('DROP SCHEMA IF EXISTS test_shared_idem CASCADE');
   await pool.end();
   delete process.env.TEST_DB_SCHEMA;
 });

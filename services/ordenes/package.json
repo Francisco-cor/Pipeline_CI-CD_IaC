@@ -51,6 +51,7 @@
       }
     },
     "testTimeout": 10000,
+    "globalTeardown": "<rootDir>/../../packages/test-helpers/src/jest-schema-teardown.js",
     "setupFiles": [
       "<rootDir>/../../packages/test-helpers/src/jest-schema-setup.js"
     ],

@@ -41,6 +41,7 @@
       "lcov"
     ],
     "testTimeout": 10000,
+    "globalTeardown": "<rootDir>/../../packages/test-helpers/src/jest-schema-teardown.js",
     "coverageThreshold": {
       "global": {
         "statements": 85,

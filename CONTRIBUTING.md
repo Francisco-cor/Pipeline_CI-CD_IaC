@@ -72,7 +72,9 @@ make test-unit
   `packages/test-helpers/src/schema.js`), so parallel files cannot truncate each
   other's tables and the developer's `public` schema is never written. Stock is
   always seeded through the ledger (`packages/test-helpers`); tests must not
-  write `productos.stock` directly.
+  write `productos.stock` directly. When the Jest run ends, `globalTeardown`
+  drops every `test_<service>_w<N>` schema; set `TEST_KEEP_SCHEMA=true` to keep
+  them for debugging.
 - End-to-end: `docker compose -f docker-compose.yml up -d --build --wait` then
   `bash scripts/e2e.sh`. Down with `docker compose -f docker-compose.yml down -v`.
 - Dashboard: `npx playwright install chromium` once, then `make test-e2e-ui`
