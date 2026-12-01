@@ -179,7 +179,7 @@ CI no corre chaos (long), pero `make verify` + `docker compose --wait` + `e2e` c
 
 **Fase 6.3 + 8.7.**
 
-- `pipeline.yml:216` `gitleaks detect` full history + `trivy fs/image HIGH,CRITICAL SARIF` como gates bloqueantes; `pipeline.yml:180` `npm audit --omit=dev --audit-level=high`; `terraform/.tflint.hcl:1` + `checkov` SARIF `0 high` (política `GetParameter + kms:Decrypt` `secrets/main.tf:73`).
+- `pipeline.yml` `gitleaks` incremental + `gitleaks-history` (`detect --log-opts=--all`) en `main` + `trivy fs/image HIGH,CRITICAL SARIF` como gates bloqueantes; `pipeline.yml:180` `npm audit --omit=dev --audit-level=high`; `terraform/.tflint.hcl:1` + `checkov` SARIF `0 high` (política `GetParameter + kms:Decrypt` `secrets/main.tf:73`).
 - `packages/shared/src/db.js:18` RDS TLS `rejectUnauthorized:true` prod con CA bundle `certs/rds-ca-bundle.pem` `/app/certs` (`migrations/run.js:15`).
 - `nginx.conf:36` `add_header X-Content-Type-Options/CSP/HSTS/Permissions-Policy` + `server_tokens off` + `limit_req_zone 30r/s burst 60 429` (`nginx.conf:14`) + `packages/shared/src/middleware.js:20` `helmet/cors/compression/rate-limit 100/min` `trust proxy 1`.
 
