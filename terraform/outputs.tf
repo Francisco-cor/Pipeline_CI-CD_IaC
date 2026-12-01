@@ -76,6 +76,11 @@ output "waf_web_acl_arn" {
   value       = var.enable_waf ? module.waf[0].web_acl_arn : ""
 }
 
+output "waf_log_group_name" {
+  description = "CloudWatch Logs group receiving WAF request logs when enable_waf=true. Empty otherwise."
+  value       = var.enable_waf ? module.waf[0].log_group_name : ""
+}
+
 output "customer_managed_kms_key_arn" {
   description = "Customer-managed KMS key ARN used by SSM and Performance Insights when configured."
   value       = local.customer_managed_kms_key_id

@@ -1,5 +1,12 @@
 # WAFv2 protection for the public regional ALB.
 
+locals {
+  # Prod keeps a quarter of request history for incident review; dev/staging
+  # keep 30 days, enough to investigate a false positive without paying for a
+  # long tail of low-value logs.
+  log_retention_days = var.log_retention_days != null ? var.log_retention_days : (var.environment == "prod" ? 90 : 30)
+}
+
 resource "aws_wafv2_web_acl" "main" {
   name        = "${var.project_name}-${var.environment}-waf"
   description = "Managed baseline protections and per-IP rate limiting for ${var.project_name} ${var.environment}."
@@ -111,4 +118,36 @@ resource "aws_wafv2_web_acl" "main" {
 resource "aws_wafv2_web_acl_association" "alb" {
   resource_arn = var.alb_arn
   web_acl_arn  = aws_wafv2_web_acl.main.arn
+}
+
+# WAFv2 only accepts CloudWatch Logs destinations whose name starts with
+# "aws-waf-logs-". The group lives here, so destroying the web ACL also removes
+# the destination and its retention policy.
+resource "aws_cloudwatch_log_group" "waf" {
+  name              = "aws-waf-logs-${var.project_name}-${var.environment}"
+  retention_in_days = local.log_retention_days
+
+  tags = {
+    Name = "aws-waf-logs-${var.project_name}-${var.environment}"
+  }
+}
+
+resource "aws_wafv2_web_acl_logging_configuration" "main" {
+  resource_arn            = aws_wafv2_web_acl.main.arn
+  log_destination_configs = [aws_cloudwatch_log_group.waf.arn]
+
+  # Credentials and session cookies must never reach the log group. WAF
+  # redacts them before writing the record, so Logs Insights cannot recover
+  # them even with full read access.
+  redacted_fields {
+    single_header {
+      name = "authorization"
+    }
+  }
+
+  redacted_fields {
+    single_header {
+      name = "cookie"
+    }
+  }
 }

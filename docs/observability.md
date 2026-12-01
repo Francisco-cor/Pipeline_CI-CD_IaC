@@ -137,6 +137,38 @@ La retención recomendada es 30 días en dev/staging y 90 en prod, alineada con 
 
 ---
 
+## WAF — logs de peticiones
+
+Con `enable_waf = true`, el módulo crea el log group `aws-waf-logs-erp-pipeline-{env}` y una `aws_wafv2_web_acl_logging_configuration` que envía a CloudWatch Logs todas las peticiones evaluadas por la Web ACL. El prefijo `aws-waf-logs-` es obligatorio para WAFv2. Retención: 30 días en dev/staging y 90 en prod; `log_retention_days` la sobreescribe.
+
+Los headers `authorization` y `cookie` se redactan en el origen (`redacted_fields`), así que no aparecen en el log group. El resto de la petición (IP, país, URI, query string, user-agent, regla que terminó la evaluación y acción) sí se registra: no pases tokens ni secretos por query string.
+
+**Consultas básicas (Logs Insights → `aws-waf-logs-erp-pipeline-{env}`):**
+
+```sql
+# Bloqueos por regla en la ventana seleccionada
+fields @timestamp, httpRequest.clientIp, httpRequest.uri, terminatingRuleId, action
+| filter action = "BLOCK"
+| stats count() as blocked by terminatingRuleId
+| sort blocked desc
+
+# Peticiones de una IP concreta (ataque o falso positivo)
+fields @timestamp, action, terminatingRuleId, httpRequest.uri, httpRequest.requestId
+| filter httpRequest.clientIp = "203.0.113.10"
+| sort @timestamp desc
+| limit 50
+
+# Volumen permitido frente a bloqueado
+fields action
+| stats count() as requests by action
+```
+
+El `httpRequest.requestId` del WAF es el identificador del balanceador, no el `X-Request-Id` que genera NGINX. Para correlacionar con los logs de la app, cruza `httpRequest.uri` y la marca de tiempo en `/ecs/erp-pipeline-{env}`.
+
+**Coste.** WAF no cobra el envío a CloudWatch Logs; se paga la ingesta (~$0.50/GB) y el almacenamiento (~$0.03/GB-mes). Un WAF de bajo tráfico genera pocos MB al mes; la retención es el control de coste.
+
+---
+
 ## Métricas — prom-client + EMF
 
 **Endpoints:**

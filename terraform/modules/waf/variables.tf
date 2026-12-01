@@ -22,3 +22,18 @@ variable "rate_limit" {
     error_message = "rate_limit must be at least 100 requests per five minutes."
   }
 }
+
+variable "log_retention_days" {
+  description = "CloudWatch Logs retention for WAF request logs. Null keeps 30 days in dev/staging and 90 in prod; set it to override per environment."
+  type        = number
+  default     = null
+  nullable    = true
+
+  validation {
+    condition = (
+      var.log_retention_days == null ||
+      contains([1, 3, 5, 7, 14, 30, 60, 90, 120, 150, 180, 365, 400, 545, 731, 1096, 1827, 2192, 2557, 2922, 3288, 3653], var.log_retention_days)
+    )
+    error_message = "log_retention_days must be null or one of the CloudWatch Logs retention values (1, 3, 5, 7, 14, 30, 60, 90, ...)."
+  }
+}
