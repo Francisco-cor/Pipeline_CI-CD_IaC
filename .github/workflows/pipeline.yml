@@ -4,7 +4,8 @@
 # Fase 8: audit (npm audit) + sec headers + rate-limit
 #
 # Triggers:
-#   - push to main         → full pipeline (lint + test + build + deploy)
+#   - push to main         → full pipeline (lint + test + build + deploy) plus
+#                            static Terraform checks when terraform/** changes
 #   - pull_request to main → lint + test + static Terraform checks (no build, no deploy)
 #
 # Auth: GitHub Actions assumes an AWS IAM role via OIDC.
@@ -22,7 +23,8 @@
 #   6.1 concurrency group ${workflow}-${ref} cancel-in-progress
 #   6.2 docker layer cache buildx gha (cache-from/to type=gha)
 #   6.3 gitleaks + trivy fs (sarif) + trivy image (post-build)
-#   6.4 terraform fmt/validate/tflint/checkov en PR (sin credenciales AWS)
+#   6.4 terraform fmt/validate/tflint/checkov en PR y en push a main (sin
+#       credenciales AWS)
 #   6.5 eslint --cache + prettier check (format job)
 #   6.6 coverage artifact per service + job summaries
 #   6.7 paths-filter → build only changed services
@@ -721,14 +723,17 @@ jobs:
           echo "- dashboard Playwright + axe (WCAG A/AA, 360 px) passed" >> $GITHUB_STEP_SUMMARY
 
   # ---------------------------------------------------------------------------
-  # Job 3: Terraform (PRs only) — Fase 6.4
-  # fmt -check + init + validate + tflint + checkov. This job deliberately
-  # does not assume AWS: untrusted PR code must not receive cloud credentials.
+  # Job 3: Terraform static checks (pull requests and main pushes) — Fase 6.4
+  # fmt -check + init + validate + tflint + checkov. Runs whenever terraform/**
+  # changes, on PRs and on pushes to main: a main push that changes IaC must
+  # pass the same static gate so ci-required does not stay red on a skipped
+  # job. This job deliberately does not assume AWS: untrusted PR code must not
+  # receive cloud credentials, and the main-path checks do not need them.
   # ---------------------------------------------------------------------------
   terraform:
     name: Terraform checks
     needs: [changes]
-    if: github.event_name == 'pull_request' && needs.changes.outputs.terraform == 'true'
+    if: needs.changes.outputs.terraform == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
