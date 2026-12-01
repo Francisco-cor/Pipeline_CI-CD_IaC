@@ -691,6 +691,12 @@ jobs:
         if: matrix.service == 'shared'
         run: node scripts/check-data-model.js
 
+      # The retention suite creates and drops its own test_* schema from the
+      # migrations; it skips when DATABASE_URL is absent (local make verify).
+      - name: Retention job (dry-run, archive, batching)
+        if: matrix.service == 'shared'
+        run: node --test scripts/__tests__/retention.test.js
+
       - name: Test ${{ matrix.service }} (coverage ratchet)
         run: npm test --workspace ${{ matrix.workspace }} -- --coverage --coverageReporters=lcov --coverageReporters=text
 
