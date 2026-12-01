@@ -10,7 +10,7 @@
 | **Métricas**  | `prom-client` `http_request_duration_ms` (histogram) + `http_requests_total` + `http_active_requests` + EMF `HttpLatency/HttpRequestCount` → CloudWatch Metrics (`metrics.js:20`) | `GET /metrics` per-service + EMF via logs                                                |
 | **Dashboard** | 6 widgets CPU/Mem/Error/Latency p95/5xx/DB conns + log table top errors (`dashboard.tf:10`)                                                                                       | CloudWatch `erp-pipeline-{env}-overview`                                                 |
 | **Alarmas**   | `ServiceErrorCount>10/5m`, `p95>500ms`, `5xx>10/5m`, `DBConnections>80` → SNS `alert_email` (`observability.tf:49-110`)                                                           | SNS + `aws logs tail`                                                                    |
-| **Tracing**   | OTel SDK `NodeSDK` + instrumentaciones explícitas (http, express, pg, ioredis, aws-sdk) + `OTLPTraceExporter` (`tracing.js`) → X-Ray/OTel collector si `OTEL_ENABLED=true`       | `http://localhost:4318/v1/traces`                                                        |
+| **Tracing**   | OTel SDK `NodeSDK` + instrumentaciones explícitas (http, express, pg, ioredis, aws-sdk) + `OTLPTraceExporter` (`tracing.js`) → X-Ray/OTel collector si `OTEL_ENABLED=true`        | `http://localhost:4318/v1/traces`                                                        |
 | **Health**    | `/health` (readiness DB), `/health/live` (liveness), `/health/ready`, `/health/details` pool stats (`health.js:60`)                                                               | ECS + k8s probes                                                                         |
 
 ---
