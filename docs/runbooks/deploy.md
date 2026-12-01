@@ -28,14 +28,20 @@ push a main
                                   scripts/smoke.sh $PROD_URL
 ```
 
-| Etapa   | Job              | Gate                                                        | Verificación                     |
-| ------- | ---------------- | ----------------------------------------------------------- | -------------------------------- |
-| dev     | `deploy`         | push a `main`                                               | `deploy.sh` (digest + rollback)  |
-| staging | `deploy-staging` | `vars.ENABLE_PROMOTION == 'true'` + aprobación del entorno  | `deploy.sh` + `scripts/smoke.sh` |
-| prod    | `deploy-prod`    | staging OK + `vars.ENABLE_PROMOTION == 'true'` + aprobación | `deploy.sh` + `scripts/smoke.sh` |
+| Etapa   | Job              | Gate                                                               | Verificación                     |
+| ------- | ---------------- | ------------------------------------------------------------------ | -------------------------------- |
+| dev     | `deploy`         | `vars.ENABLE_AWS_DEPLOY == 'true'` + push a `main`                 | `deploy.sh` (digest + rollback)  |
+| staging | `deploy-staging` | `ENABLE_AWS_DEPLOY` + `ENABLE_PROMOTION` + aprobación              | `deploy.sh` + `scripts/smoke.sh` |
+| prod    | `deploy-prod`    | staging OK + `ENABLE_AWS_DEPLOY` + `ENABLE_PROMOTION` + aprobación | `deploy.sh` + `scripts/smoke.sh` |
 
 Decisiones de gating:
 
+- El despliegue AWS está **apagado por defecto**. Sin
+  `vars.ENABLE_AWS_DEPLOY=true` (se activa después del bootstrap), `build`,
+  `trivy-image`, `deploy`, `deploy-staging` y `deploy-prod` quedan `skipped`
+  con un summary y `ci-required` los acepta. Esto mantiene el pipeline verde en
+  forks, clones locales y repositorios sin AWS; lint, tests, e2e, audit,
+  gitleaks y Trivy FS siguen ejecutándose.
 - La promoción está **apagada por defecto**. Sin `ENABLE_PROMOTION=true`,
   `deploy-staging`/`deploy-prod` quedan `skipped` y `ci-required` los acepta
   (un push normal sigue desplegando solo dev). Con la variable en `true`, un

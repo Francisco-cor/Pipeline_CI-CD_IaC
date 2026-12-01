@@ -14,6 +14,11 @@
 # After terraform apply, copy the output github_actions_role_arn to
 # the GitHub repo secret named AWS_ROLE_ARN.
 #
+# AWS deployment is opt-in: set the repository variable ENABLE_AWS_DEPLOY=true
+# once bootstrap + AWS_ROLE_ARN are in place. Without it, build, trivy-image and
+# deploy are skipped (with a summary) and CI stays green for forks, local
+# development and repositories that do not deploy to AWS.
+#
 # Required GitHub secrets:
 #   AWS_ROLE_ARN — ARN of the IAM role created by Terraform (cicd.tf output).
 #   Optional per-environment override (dev/staging/prod): GitHub resolves the
@@ -887,7 +892,7 @@ jobs:
   build:
     name: Build & Push to ECR
     needs: [test, e2e, audit, gitleaks, trivy-fs, changes]
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push' && needs.changes.outputs.any_service == 'true'
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push' && needs.changes.outputs.any_service == 'true' && vars.ENABLE_AWS_DEPLOY == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     permissions:
@@ -1087,7 +1092,7 @@ jobs:
   trivy-image:
     name: Trivy image (${{ matrix.service }})
     needs: [build, changes]
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push' && needs.changes.outputs.any_service == 'true'
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push' && needs.changes.outputs.any_service == 'true' && vars.ENABLE_AWS_DEPLOY == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -1183,7 +1188,7 @@ jobs:
   deploy:
     name: Deploy to ECS (dev)
     needs: [build, trivy-image]
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push' && vars.ENABLE_AWS_DEPLOY == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     environment:
@@ -1239,7 +1244,7 @@ jobs:
     needs: [build, trivy-image, deploy]
     if: |
       github.ref == 'refs/heads/main' && github.event_name == 'push' &&
-      vars.ENABLE_PROMOTION == 'true'
+      vars.ENABLE_AWS_DEPLOY == 'true' && vars.ENABLE_PROMOTION == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment:
@@ -1312,7 +1317,7 @@ jobs:
     needs: [build, deploy-staging]
     if: |
       github.ref == 'refs/heads/main' && github.event_name == 'push' &&
-      vars.ENABLE_PROMOTION == 'true'
+      vars.ENABLE_AWS_DEPLOY == 'true' && vars.ENABLE_PROMOTION == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment:
@@ -1376,7 +1381,7 @@ jobs:
   # pipeline does not require editing the protection rule, and a failed or
   # cancelled dependency cannot be masked by the others. `skipped` is fine
   # (e.g. deploy never runs on PRs, gitleaks-history only runs on main pushes,
-  # build is skipped when nothing changed).
+  # build is skipped when nothing changed or when ENABLE_AWS_DEPLOY is unset).
   # ---------------------------------------------------------------------------
   ci-required:
     name: CI required
@@ -1409,6 +1414,7 @@ jobs:
           NEEDS: ${{ toJSON(needs) }}
           EVENT: ${{ github.event_name }}
           REF: ${{ github.ref }}
+          AWS_DEPLOY: ${{ vars.ENABLE_AWS_DEPLOY }}
         run: |
           set -euo pipefail
           echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
@@ -1459,9 +1465,13 @@ jobs:
             require_success gitleaks-history "main pushes scan the full git history"
           fi
           if [ "$EVENT" = "push" ] && [ "$REF" = "refs/heads/main" ] && [ "$any_service" = "true" ]; then
-            require_success build "a service changed on main"
-            require_success trivy-image "a service changed on main"
-            require_success deploy "a service changed on main"
+            if [ "${AWS_DEPLOY}" = "true" ]; then
+              require_success build "a service changed on main"
+              require_success trivy-image "a service changed on main"
+              require_success deploy "a service changed on main"
+            else
+              echo "AWS deployment disabled (vars.ENABLE_AWS_DEPLOY != 'true'); build/trivy-image/deploy are skipped by design."
+            fi
           fi
 
           echo "All required jobs passed; every skip matches its path filter."
