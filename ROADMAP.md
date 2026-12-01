@@ -8,8 +8,6 @@ issues, security reports and real deployment needs.
 - Add retention/partitioning for `audit_log`, `outbox_events` and
   `inbox_events`, with an archival path (export before delete).
 - Publish a reusable validation-only workflow for downstream forks.
-- Consolidate the remaining per-workspace lockfiles if Docker and CI no longer
-  need them.
 
 ## Production readiness
 

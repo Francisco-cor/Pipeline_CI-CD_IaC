@@ -18,47 +18,9 @@ updates:
       root-npm:
         patterns: ['*']
 
-  # npm — Node services + migrations. Each directory is a separate Dependabot
-  # target, so grouping keeps it to one PR per service.
-  - package-ecosystem: npm
-    directory: /services/productos
-    schedule: { interval: monthly }
-    labels: [deps, npm]
-    open-pull-requests-limit: 2
-    rebase-strategy: disabled
-    groups:
-      productos-npm:
-        patterns: ['*']
-
-  - package-ecosystem: npm
-    directory: /services/ordenes
-    schedule: { interval: monthly }
-    labels: [deps, npm]
-    open-pull-requests-limit: 2
-    rebase-strategy: disabled
-    groups:
-      ordenes-npm:
-        patterns: ['*']
-
-  - package-ecosystem: npm
-    directory: /services/stock
-    schedule: { interval: monthly }
-    labels: [deps, npm]
-    open-pull-requests-limit: 2
-    rebase-strategy: disabled
-    groups:
-      stock-npm:
-        patterns: ['*']
-
-  - package-ecosystem: npm
-    directory: /services/gateway
-    schedule: { interval: monthly }
-    labels: [deps, npm]
-    open-pull-requests-limit: 2
-    rebase-strategy: disabled
-    groups:
-      gateway-npm:
-        patterns: ['*']
+  # npm — only migrations keeps its own lockfile (the migrations image runs
+  # `npm ci` against it). The four services live in the root workspace lock, so
+  # their dependencies are covered by the root target above.
 
   - package-ecosystem: npm
     directory: /migrations

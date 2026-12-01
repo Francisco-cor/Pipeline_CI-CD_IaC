@@ -192,7 +192,6 @@ jobs:
           cache: npm
           cache-dependency-path: |
             package-lock.json
-            services/*/package-lock.json
             migrations/package-lock.json
 
       - name: Cache ESLint
