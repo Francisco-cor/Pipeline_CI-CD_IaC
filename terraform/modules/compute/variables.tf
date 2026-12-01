@@ -118,6 +118,12 @@ variable "redis_url" {
   default     = ""
 }
 
+variable "enable_redis" {
+  description = "Set CACHE_ENABLED=true in the task definition. Only safe when the shared ElastiCache instance exists (root enable_redis=true); false keeps every service reading PostgreSQL."
+  type        = bool
+  default     = false
+}
+
 variable "redis_secret_arn" {
   description = "SSM parameter ARN with the rediss:// URL + AUTH token. Empty when Redis is disabled; injected via ECS secrets instead of plaintext environment."
   type        = string

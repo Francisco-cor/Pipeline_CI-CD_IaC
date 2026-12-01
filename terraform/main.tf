@@ -238,6 +238,7 @@ module "compute" {
   sqs_queue_arn            = local.sqs_queue_arn
   redis_url                = local.redis_url
   redis_secret_arn         = local.redis_secret_arn
+  enable_redis             = var.enable_redis
   public_subnet_ids        = module.networking.public_subnet_ids
 }
 
