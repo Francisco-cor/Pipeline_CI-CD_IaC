@@ -15,14 +15,22 @@ on:
     - cron: '0 23 * * *' # 11 PM UTC
   workflow_dispatch:
     inputs:
-      confirm:
-        description: 'Type "destroy" to confirm teardown (prod guard active)'
-        required: true
-        default: 'no'
       environment:
-        description: 'Environment to destroy (dev/staging) — prod blocked'
+        description: 'Environment to destroy (prod is not offered)'
         required: true
-        default: 'dev'
+        type: choice
+        default: dev
+        options:
+          - dev
+          - staging
+      confirm:
+        description: 'Select "destroy" to confirm the teardown'
+        required: true
+        type: choice
+        default: 'no'
+        options:
+          - 'no'
+          - destroy
 
 env:
   AWS_REGION: us-east-2
@@ -42,10 +50,14 @@ jobs:
     # The schedule stays off until the repo variable AUTO_CLEANUP_ENABLED is
     # set to 'true'. It was failing every night on OIDC assume-role after the
     # role was torn down; see docs/runbooks/bootstrap.md.
-    # Manual dispatch still requires confirm=="destroy" and env != prod.
+    # Manual dispatch requires the choice inputs environment=dev|staging and
+    # confirm=destroy. Both paths are main-only: the OIDC trust pins the
+    # teardown workflow to refs/heads/main, and this guard fails closed first.
     if: |
-      github.event_name == 'schedule' && vars.AUTO_CLEANUP_ENABLED == 'true' && vars.ENVIRONMENT != 'prod' ||
-      github.event_name == 'workflow_dispatch' && github.event.inputs.confirm == 'destroy' && github.event.inputs.environment != 'prod'
+      github.ref == 'refs/heads/main' && (
+        github.event_name == 'schedule' && vars.AUTO_CLEANUP_ENABLED == 'true' && vars.ENVIRONMENT != 'prod' ||
+        github.event_name == 'workflow_dispatch' && inputs.confirm == 'destroy'
+      )
 
     # GitHub Environment protection — configura en Settings → Environments → "destroy"
     # con required reviewers para aprobación manual antes de destruir staging
@@ -64,30 +76,41 @@ jobs:
         with:
           terraform_version: 1.9.8
 
-      # Fase 7.8 — prod guard (fail fast)
+      # Fase 7.8 — prod guard (fail fast). The dispatch form only offers
+      # dev/staging; this also protects the schedule path via ENVIRONMENT.
       - name: Prod guard — refuse prod destroy
+        env:
+          TARGET_ENV: ${{ inputs.environment || env.ENVIRONMENT }}
+          WORKFLOW_ENV: ${{ env.ENVIRONMENT }}
         run: |
-          ENV_TO_DESTROY="${{ github.event.inputs.environment || env.ENVIRONMENT }}"
-          echo "Target env: ${ENV_TO_DESTROY}"
-          if [ "${ENV_TO_DESTROY}" = "prod" ]; then
+          echo "Target env: ${TARGET_ENV}"
+          if [ "${TARGET_ENV}" = "prod" ]; then
             echo "ERROR: refusing to destroy prod — deletion_protection=true y este workflow está bloqueado para prod." >&2
             echo "Para prod, hacer terraform destroy manual local con aprobación y -target." >&2
             exit 1
           fi
-          # Also guard via TF_VAR_environment if caller passes prod
-          if [ "${{ env.ENVIRONMENT }}" = "prod" ]; then
+          # Also guard via the workflow-level default used by the schedule.
+          if [ "${WORKFLOW_ENV}" = "prod" ]; then
             echo "ERROR: ENVIRONMENT=prod blocked in this workflow — use manual local destroy." >&2
             exit 1
           fi
 
-      - name: Validate confirm input (manual dispatch)
-        if: github.event_name == 'workflow_dispatch'
+      # D-10 — the dispatch inputs are choice-typed, but validate them again
+      # before they are used to build a backend config or a var-file path.
+      - name: Validate environment and confirm inputs
+        env:
+          ENV_TO_USE: ${{ inputs.environment || env.ENVIRONMENT }}
+          CONFIRM: ${{ inputs.confirm }}
         run: |
-          if [ "${{ github.event.inputs.confirm }}" != "destroy" ]; then
-            echo "ERROR: confirm must be 'destroy' — got '${{ github.event.inputs.confirm }}'" >&2
+          if ! printf '%s\n' "${ENV_TO_USE}" | grep -Eq '^(dev|staging)$'; then
+            echo "ERROR: environment must match ^(dev|staging)$ — got '${ENV_TO_USE}'." >&2
             exit 1
           fi
-          echo "Manual confirm OK for env ${{ github.event.inputs.environment }}"
+          if [ "${CONFIRM}" != "" ] && [ "${CONFIRM}" != "destroy" ]; then
+            echo "ERROR: confirm must be 'destroy' — got '${CONFIRM}'." >&2
+            exit 1
+          fi
+          echo "Inputs OK for env ${ENV_TO_USE}."
 
       - name: Require AWS_TERRAFORM_ROLE_ARN
         env:
@@ -110,20 +133,21 @@ jobs:
           aws-region: ${{ env.AWS_REGION }}
 
       - name: Terraform Init (backend per env — Fase 7.1)
+        env:
+          ENV_TO_USE: ${{ inputs.environment || env.ENVIRONMENT }}
         run: |
-          ENV_TO_USE="${{ github.event.inputs.environment || env.ENVIRONMENT }}"
           echo "Init backend for ${ENV_TO_USE}"
           terraform init -input=false -reconfigure -backend-config="environments/backend-${ENV_TO_USE}.hcl"
         working-directory: terraform
 
-      - name: Terraform Destroy (Fase 7.8 — var-file per env + prod guard)
+      - name: Terraform Destroy (Fase 7.8 — var-file per env)
+        env:
+          ENV_TO_USE: ${{ inputs.environment || env.ENVIRONMENT }}
+          TF_VAR_github_repo: ${{ github.repository }}
+          TF_VAR_environment: ${{ inputs.environment || env.ENVIRONMENT }}
+          TF_VAR_project_name: ${{ env.PROJECT_NAME }}
+          TF_VAR_aws_region: ${{ env.AWS_REGION }}
         run: |
-          ENV_TO_USE="${{ github.event.inputs.environment || env.ENVIRONMENT }}"
           echo "Destroy ${ENV_TO_USE} — var-file=environments/${ENV_TO_USE}.tfvars"
           terraform destroy -auto-approve -input=false -var-file="environments/${ENV_TO_USE}.tfvars"
         working-directory: terraform
-        env:
-          TF_VAR_github_repo: ${{ github.repository }}
-          TF_VAR_environment: ${{ github.event.inputs.environment || env.ENVIRONMENT }}
-          TF_VAR_project_name: ${{ env.PROJECT_NAME }}
-          TF_VAR_aws_region: ${{ env.AWS_REGION }}

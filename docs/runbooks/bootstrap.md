@@ -153,8 +153,23 @@ gh workflow run terraform-plan.yml -f environment=dev
 gh run watch
 ```
 
-El teardown manual requiere `confirm=destroy`; con `confirm=no` el job se
-saltea (no sirve como prueba).
+### Teardown manual
+
+El dispatch solo corre desde `main` y usa dos inputs `choice`:
+
+```bash
+gh workflow run teardown.yml --ref main -f environment=dev -f confirm=destroy
+```
+
+- `environment`: `dev` o `staging`; prod no se ofrece y el job lo rechaza.
+- `confirm`: `no` (default) o `destroy`. Con `no` el job se saltea; no sirve
+  como prueba de credenciales.
+- Cualquier dispatch desde otra rama falla el guard `github.ref` del job (y
+  además el trust OIDC no lo aceptaría).
+
+El job valida el entorno con `^(dev|staging)$` antes de construir
+`environments/backend-*.hcl` y `*.tfvars`; los inputs llegan al shell por
+`env:` y nunca se interpolan dentro de `run:`.
 
 ## Reactivar el destroy nocturno
 
