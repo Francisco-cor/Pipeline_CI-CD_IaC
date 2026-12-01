@@ -30,9 +30,38 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: terraform-${{ inputs.environment }}
+    # Production inputs are deliberately absent from prod.tfvars: they come
+    # from the terraform-<env> environment so no address or ARN is committed.
+    # Terraform reads these as TF_VAR_alert_email / TF_VAR_acm_certificate_arn.
+    env:
+      TF_VAR_alert_email: ${{ vars.ALERT_EMAIL }}
+      TF_VAR_acm_certificate_arn: ${{ vars.ACM_CERTIFICATE_ARN }}
     steps:
       - name: Checkout
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      # Fail with an actionable message before requesting AWS credentials when
+      # a production-only input is missing. dev/staging keep the defaults.
+      - name: Require production inputs
+        if: inputs.environment == 'prod'
+        env:
+          ALERT_EMAIL: ${{ vars.ALERT_EMAIL }}
+          ACM_CERTIFICATE_ARN: ${{ vars.ACM_CERTIFICATE_ARN }}
+        run: |
+          missing=0
+          if [ -z "${ALERT_EMAIL}" ]; then
+            echo "ERROR: vars.ALERT_EMAIL is not set for environment=prod." >&2
+            echo "Set it with: gh variable set ALERT_EMAIL --env terraform-prod --body \"<on-call address>\"" >&2
+            missing=1
+          fi
+          if [ -z "${ACM_CERTIFICATE_ARN}" ]; then
+            echo "ERROR: vars.ACM_CERTIFICATE_ARN is not set for environment=prod." >&2
+            echo "Set it with: gh variable set ACM_CERTIFICATE_ARN --env terraform-prod --body \"arn:aws:acm:...\"" >&2
+            missing=1
+          fi
+          if [ "${missing}" -ne 0 ]; then
+            exit 1
+          fi
 
       # AWS_TERRAFORM_ROLE_ARN is the only accepted identity here. Fail with an
       # actionable message instead of letting configure-aws-credentials report

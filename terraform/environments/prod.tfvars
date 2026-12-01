@@ -11,10 +11,12 @@ db_name     = "erpdb"
 db_username = "erpadmin"
 app_port    = 3000
 
-# REQUIRED before a prod apply: set the on-call mailbox. The configuration
-# guard rejects empty values and example.com/org/net. SNS sends a subscription
+# REQUIRED for prod: the on-call mailbox is not committed. Export it locally:
+#   export TF_VAR_alert_email="oncall@your-domain"
+# In CI, set the ALERT_EMAIL variable on the terraform-prod GitHub Environment;
+# terraform-plan.yml exports it as TF_VAR_alert_email. The configuration guard
+# rejects empty values and example.com/org/net. SNS sends a subscription
 # confirmation email that must be clicked before alarm notifications arrive.
-alert_email = ""
 # Optional HTTPS paging/chat relay. Set after the on-call rotation has a
 # PagerDuty/Opsgenie (or SNS-to-Slack relay) endpoint that auto-confirms.
 alert_webhook_url = ""
@@ -30,9 +32,12 @@ enable_deletion_protection = true
 
 ecr_image_retention_count = 5
 
-# Production edge and scaling path; provide the approved ACM ARN before apply.
+# Production edge and scaling path. The approved ACM certificate ARN is
+# required for the HTTPS listener but is not committed either:
+#   export TF_VAR_acm_certificate_arn="arn:aws:acm:..."
+# or set the ACM_CERTIFICATE_ARN variable on the terraform-prod GitHub
+# Environment (terraform-plan.yml exports it as TF_VAR_acm_certificate_arn).
 enable_alb               = true # required to reach private ECS tasks
-acm_certificate_arn      = ""   # REQUIRED: set the approved ACM certificate ARN before apply
 enable_waf               = true # managed OWASP rules + per-IP rate limiting at the ALB
 enable_autoscaling       = true # CPU 70% / memory 80%, min 2 for HA
 autoscaling_min_capacity = 2    # prod min 2 para HA cuando autoscaling true
