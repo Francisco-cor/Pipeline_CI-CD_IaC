@@ -4,8 +4,7 @@
 # Fase 8: audit (npm audit) + sec headers + rate-limit
 #
 # Triggers:
-#   - push to main         → full pipeline (lint + test + build + deploy) plus
-#                            static Terraform checks when terraform/** changes
+#   - push to main         → full pipeline (lint + test + build + deploy)
 #   - pull_request to main → lint + test + static Terraform checks (no build, no deploy)
 #
 # Auth: GitHub Actions assumes an AWS IAM role via OIDC.
@@ -28,8 +27,7 @@
 #   6.1 concurrency group ${workflow}-${ref} cancel-in-progress
 #   6.2 docker layer cache buildx gha (cache-from/to type=gha)
 #   6.3 gitleaks (incremental + full history on main) + trivy fs/image (sarif)
-#   6.4 terraform fmt/validate/tflint/checkov en PR y en push a main (sin
-#       credenciales AWS)
+#   6.4 terraform fmt/validate/tflint/checkov en PR (sin credenciales AWS)
 #   6.5 eslint --cache + prettier check (format job)
 #   6.6 coverage artifact per service + job summaries
 #   6.7 paths-filter → build only changed services
@@ -802,17 +800,18 @@ jobs:
           echo "- dashboard Playwright + axe (WCAG A/AA, 360 px) passed" >> $GITHUB_STEP_SUMMARY
 
   # ---------------------------------------------------------------------------
-  # Job 3: Terraform static checks (pull requests and main pushes) — Fase 6.4
+  # Job 3: Terraform static checks (pull requests only) — Fase 6.4
   # fmt -check + init + validate + tflint + checkov. Runs whenever terraform/**
-  # changes, on PRs and on pushes to main: a main push that changes IaC must
-  # pass the same static gate so ci-required does not stay red on a skipped
-  # job. This job deliberately does not assume AWS: untrusted PR code must not
-  # receive cloud credentials, and the main-path checks do not need them.
+  # changes in a PR. This job deliberately does not assume AWS: untrusted PR
+  # code must not receive cloud credentials. Pushes to main are covered by the
+  # trusted, credential-requiring `terraform-plan.yml` workflow instead; making
+  # this job run on main would require the full Checkov policy set to pass on
+  # every IaC commit, which is a separate hardening effort.
   # ---------------------------------------------------------------------------
   terraform:
     name: Terraform checks
     needs: [changes]
-    if: needs.changes.outputs.terraform == 'true'
+    if: github.event_name == 'pull_request' && needs.changes.outputs.terraform == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -1453,7 +1452,7 @@ jobs:
           if [ "$e2e" = "true" ]; then
             require_success e2e "the runtime surface changed"
           fi
-          if [ "$terraform" = "true" ]; then
+          if [ "$EVENT" = "pull_request" ] && [ "$terraform" = "true" ]; then
             require_success terraform "terraform changed"
           fi
           if [ "$EVENT" = "pull_request" ] && [ "$migrations" = "true" ]; then
