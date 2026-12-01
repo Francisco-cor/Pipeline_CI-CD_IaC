@@ -150,6 +150,9 @@ jobs:
               - 'package-lock.json'
             # Heavy jobs (audit/test/trivy-fs) only need to run when there is
             # executable code or a dependency/config change to inspect.
+            # certs/** is included because any_service treats it as deployable:
+            # a certs-only push must run these gates, otherwise build skips
+            # them (its dependencies) and ci-required fails on a false skip.
             code:
               - 'services/**'
               - 'packages/**'
@@ -157,6 +160,7 @@ jobs:
               - 'nginx/**'
               - 'frontend/**'
               - 'scripts/**'
+              - 'certs/**'
               - 'package.json'
               - 'package-lock.json'
             # e2e rebuilds the whole compose stack, so it only runs when the
