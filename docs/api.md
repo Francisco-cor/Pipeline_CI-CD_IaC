@@ -23,7 +23,10 @@ ports are `3001`–`3004`. OpenAPI 3.1: [`openapi.yaml`](openapi.yaml).
 | `GET /health/details`                          | diagnostics: pool, memory, uptime; 404 in production                        |
 
 ECS uses `/health/live` for container health so a database failover does not
-restart the task in a loop. The ALB uses `/health` on nginx.
+restart the task in a loop, and the nginx container keeps its static `/health`.
+The ALB target group uses `/health/ready`, which nginx proxies to the productos
+readiness check (DB reachable, **503** otherwise), so a task with a broken
+database leaves rotation instead of serving errors.
 
 ## Cache
 

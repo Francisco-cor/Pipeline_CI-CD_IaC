@@ -397,7 +397,13 @@ resource "aws_lb_target_group" "app" {
   target_type = "ip"
 
   health_check {
-    path                = "/health"
+    # Readiness, not liveness. nginx proxies /health/ready to svc-productos,
+    # which runs SELECT 1 and returns 503 when PostgreSQL (or the pool) is
+    # unavailable, so the ALB removes the task from rotation during a DB
+    # outage. The nginx container healthcheck stays on its static /health and
+    # the Node containers stay on /health/live: ECS keeps the task alive and
+    # does not restart-storm it while the dependency recovers.
+    path                = "/health/ready"
     healthy_threshold   = 2
     unhealthy_threshold = 2
     timeout             = 5

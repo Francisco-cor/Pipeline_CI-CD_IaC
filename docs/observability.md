@@ -11,7 +11,7 @@
 | **Dashboard** | 6 widgets CPU/Mem/Error/Latency p95/5xx/DB conns + log table top errors (`dashboard.tf:10`)                                                                                       | CloudWatch `erp-pipeline-{env}-overview`                                                 |
 | **Alarmas**   | `ServiceErrorCount>10/5m`, `p95>500ms`, `5xx>10/5m`, `DBConnections>80` → SNS `alert_email` (`observability.tf:49-110`)                                                           | SNS + `aws logs tail`                                                                    |
 | **Tracing**   | OTel SDK `NodeSDK` + instrumentaciones explícitas (http, express, pg, ioredis, aws-sdk) + `OTLPTraceExporter` (`tracing.js`) → X-Ray/OTel collector si `OTEL_ENABLED=true`        | `http://localhost:4318/v1/traces`                                                        |
-| **Health**    | `/health` (readiness DB), `/health/live` (liveness), `/health/ready`, `/health/details` pool stats (`health.js:60`)                                                               | ECS + k8s probes                                                                         |
+| **Health**    | `/health/live` liveness (sin DB), `/health/ready` readiness DB (503), `/health` nginx estático, `/health/details` pool (`health.js:60`)                                           | ECS container checks + ALB target group                                                  |
 
 ---
 
@@ -303,10 +303,19 @@ contenedor en local.
 | `GET /health/details` | `status, service, db, latency_ms, uptime_s, memory (rss/heap), pool {totalCount,idleCount,waitingCount}, version, requestId` | sí (pero responde con `pool` incluso si DB down) |
 | `GET /metrics`        | Prometheus `http_*`                                                                                                          | no                                               |
 
-**Uso ECS:**
+**Uso ECS / ALB / nginx:**
 
-- `compute/main.tf` `healthCheck` usa `/health` (readiness)
-- Futuro: `live` para `livenessProbe` en k8s, `ready` para `readinessProbe`
+- **Liveness del contenedor:** los cuatro servicios Node declaran `/health/live`
+  en `taskdef.json.tftpl` y nginx mantiene `/health` estático (`return 200` sin
+  tocar upstreams). Una caída de PostgreSQL no reinicia las tareas en bucle.
+- **Readiness del ALB:** el target group (`compute/main.tf`,
+  `aws_lb_target_group.app`) usa `/health/ready`; nginx lo proxya a
+  `svc-productos`, que ejecuta `SELECT 1` y devuelve **503** si la DB o el pool
+  no responden. El ALB retira la tarea de rotación mientras dure la caída; el
+  matcher exige 200.
+- **Compose:** los healthchecks de productos/ordenes/stock/gateway usan
+  `/health` (alias readiness) porque no hay ALB y `--wait` debe esperar la DB.
+- Futuro: `live` para `livenessProbe` en k8s, `ready` para `readinessProbe`.
 
 **Verificación:**
 
