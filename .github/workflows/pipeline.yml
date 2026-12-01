@@ -252,7 +252,8 @@ jobs:
   # actionlint catches expression/context errors that would otherwise fail at
   # runtime; shellcheck covers the deploy/restore/chaos scripts; yamllint keeps
   # workflow and compose syntax readable. The RDS CA check runs here because a
-  # placeholder bundle silently breaks production migrations.
+  # placeholder bundle silently breaks production migrations. The actionlint
+  # release asset is verified against a pinned SHA256 before execution.
   # ---------------------------------------------------------------------------
   lint-ops:
     name: Ops lint
@@ -284,9 +285,15 @@ jobs:
       - name: Install actionlint
         env:
           ACTIONLINT_VERSION: 1.7.7
+          ACTIONLINT_SHA256: 023070a287cd8cccd71515fedc843f1985bf96c436b7effaecce67290e7e0757
         run: |
           set -euo pipefail
-          curl -sSfL "https://raw.githubusercontent.com/rhysd/actionlint/v${ACTIONLINT_VERSION}/scripts/download-actionlint.bash" | bash -s -- "${ACTIONLINT_VERSION}"
+          asset="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          url="https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/${asset}"
+          curl --silent --show-error --fail --location --output "${asset}" "${url}"
+          echo "${ACTIONLINT_SHA256}  ${asset}" | sha256sum -c -
+          tar --extract --gzip --file "${asset}" actionlint
+          chmod +x actionlint
           echo "$PWD" >> "$GITHUB_PATH"
 
       - name: Actionlint
