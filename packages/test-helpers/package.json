@@ -8,8 +8,8 @@
     "lint": "eslint src/"
   },
   "devDependencies": {
-    "@faker-js/faker": "^8.4.1",
-    "eslint": "^8.57.0",
+    "@faker-js/faker": "^10.6.0",
+    "eslint": "^10.16.0",
     "eslint-plugin-import": "^2.29.1"
   },
   "engines": {
