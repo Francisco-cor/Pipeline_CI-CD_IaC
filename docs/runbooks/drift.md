@@ -25,6 +25,8 @@ grep -i "drift\|will be\|forces replacement" plan.txt
 Para prod sin tocar dev:
 
 ```bash
+export TF_VAR_alert_email="<on-call>"
+export TF_VAR_acm_certificate_arn="arn:aws:acm:..."
 terraform plan -var-file=environments/prod.tfvars -no-color | grep -E "Plan:|No changes"
 # Esperado en dev después de Fase 7.1: "No changes" si no hay drift
 terraform plan -var-file=environments/dev.tfvars -no-color
@@ -45,7 +47,7 @@ terraform plan -var-file=environments/prod.tfvars -no-color -detailed-exitcode; 
 
 ### 3. `ignore_changes` esperados (no son drift)
 
-- `terraform/modules/compute/main.tf:389-393` `lifecycle { ignore_changes = [task_definition, desired_count] }`
+- `lifecycle { ignore_changes = [task_definition, desired_count] }` en el `aws_ecs_service` de `terraform/modules/compute/main.tf`
   - `task_definition` cambia vía `deploy.sh` / GH Actions, no via `terraform apply` — **ignorado a propósito**
   - `desired_count` permite escalar manualmente sin Terraform — **ignorado**
 - Por eso `terraform plan` en `dev` después de un deploy muestra `No changes` aunque la imagen haya cambiado.
@@ -59,9 +61,17 @@ cd terraform
 terraform init -backend-config=environments/backend-dev.hcl
 terraform plan -var-file=environments/dev.tfvars -out=tfplan
 terraform apply tfplan
-# O con backend per env:
-terraform apply -var-file=environments/prod.tfvars -target=aws_security_group.sg_app
+# O con backend per env. prod necesita los inputs que no están en el tfvars:
+terraform init -reconfigure -backend-config=environments/backend-prod.hcl
+export TF_VAR_alert_email="<on-call>"
+export TF_VAR_acm_certificate_arn="arn:aws:acm:..."
+# -target acepta la dirección completa del módulo (no `aws_security_group.sg_app`).
+terraform apply -var-file=environments/prod.tfvars \
+  -target=module.networking.aws_security_group.sg_app
 ```
+
+`-target` es solo para revertir el recurso puntual que drifteó; después corré
+un `terraform plan` completo para confirmar que no queda nada más.
 
 ### Drift esperado (deploy de imagen)
 
@@ -84,8 +94,8 @@ aws rds create-db-snapshot --db-instance-identifier erp-pipeline-prod-postgres -
 - No editar infra manualmente en consola — todo via `terraform` + PR
 - PRs requieren el check agregado `ci-required` verde (`tflint` + `checkov`
   incluidos); el plan remoto se ejecuta con aprobación desde `main`.
-- `teardown.yml:1-70` tiene prod guard (`if: environment != 'prod'`) — nunca destruye prod automáticamente. El schedule requiere `vars.AUTO_CLEANUP_ENABLED == 'true'`; la identidad OIDC vive en `terraform/bootstrap/` (`docs/runbooks/bootstrap.md`).
-- `enable_deletion_protection=true` en `terraform/environments/prod.tfvars:12` + `terraform/modules/database/main.tf:115-118` impide `terraform destroy` accidental
+- `teardown.yml` tiene prod guard (`if: environment != 'prod'`) — nunca destruye prod automáticamente. El schedule requiere `vars.AUTO_CLEANUP_ENABLED == 'true'`; la identidad OIDC vive en `terraform/bootstrap/` (`docs/runbooks/bootstrap.md`).
+- `enable_deletion_protection=true` en `terraform/environments/prod.tfvars` + el bloque `deletion_protection` de `terraform/modules/database/main.tf` impide `terraform destroy` accidental
 
 ## Verificación multi-env (Fase 7.1 métrica)
 
@@ -104,17 +114,17 @@ terraform -chdir=terraform validate && tflint --chdir=terraform --recursive --fo
 
 ## Troubleshooting
 
-| Síntoma                                                     | Causa                                                           | Fix                                                                                   |
-| ----------------------------------------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `Error: bucket not found` al `init`                         | `-backend-config` incorrecto                                    | `terraform init -reconfigure -backend-config=environments/backend-dev.hcl` (Fase 7.1) |
-| `plan` muestra `aws_db_instance` `deletion_protection` diff | `enable_deletion_protection` var desalineada con `environment`  | Revisa `environments/dev.tfvars:11` vs `prod.tfvars:12`                               |
-| `tflint` warning `terraform_unused_declarations`            | variable declarada pero no usada en módulo                      | Revisa `terraform/modules/compute/variables.tf:1` y `main.tf`                         |
-| `checkov` HIGH fail                                         | SG abierto `0.0.0.0/0` en `sg_app` 80/443 es esperado (ADR-001) | Añade `checkov:skip=CKV_AWS_260` si es falso positivo, o documenta en ADR             |
+| Síntoma                                                     | Causa                                                           | Fix                                                                                         |
+| ----------------------------------------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `Error: bucket not found` al `init`                         | `-backend-config` incorrecto                                    | `terraform init -reconfigure -backend-config=environments/backend-dev.hcl` (Fase 7.1)       |
+| `plan` muestra `aws_db_instance` `deletion_protection` diff | `enable_deletion_protection` var desalineada con `environment`  | Revisá `enable_deletion_protection` en `terraform/environments/dev.tfvars` vs `prod.tfvars` |
+| `tflint` warning `terraform_unused_declarations`            | variable declarada pero no usada en módulo                      | Revisa `terraform/modules/compute/variables.tf:1` y `main.tf`                               |
+| `checkov` HIGH fail                                         | SG abierto `0.0.0.0/0` en `sg_app` 80/443 es esperado (ADR-001) | Añade `checkov:skip=CKV_AWS_260` si es falso positivo, o documenta en ADR                   |
 
 ## Referencias
 
 - `terraform/environments/*.tfvars` + `backend-*.hcl` (Fase 7.1)
-- `terraform/variables.tf:30-60` toggles `enable_nat_gateway/deletion_protection`
-- `terraform/modules/networking/main.tf:104-160` NAT toggle `count` pattern
-- `terraform/modules/compute/main.tf:389` `ignore_changes`
+- `terraform/variables.tf` toggles `enable_nat_gateway`/`enable_deletion_protection`
+- `terraform/modules/networking/main.tf` NAT toggle vía `for_each`
+- `terraform/modules/compute/main.tf` `lifecycle ignore_changes` del `aws_ecs_service`
 - `docs/ARCHITECTURE.md:1` mapa de módulos

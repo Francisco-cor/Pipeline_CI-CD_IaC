@@ -6,9 +6,9 @@
 
 ECS lo hace solo:
 
-- `terraform/modules/compute/main.tf:375-378` `deployment_circuit_breaker { enable=true rollback=true }`
+- `deployment_circuit_breaker { enable=true rollback=true }` en `terraform/modules/compute/main.tf`
 - Si la nueva task falla `healthCheck` (`wget -qO- http://localhost:300x/health`) dentro de `health_check_grace_period_seconds=120`, ECS marca deployment `FAILED` y restaura `taskDefinition` previo.
-- `scripts/deploy.sh:150-180` lo detecta: compara `CURRENT_REVISION != NEW_REVISION` + eventos con `rollback`.
+- `scripts/deploy.sh` (paso "Verifying deployment (rollback detection)") lo detecta: compara `CURRENT_REVISION != NEW_REVISION` + eventos con `rollback`.
 
 **No requiere acción.** Verifica:
 
@@ -89,9 +89,10 @@ terraform plan -var-file=environments/dev.tfvars
 
 ## Retención ECR y ventana de rollback
 
-- `terraform/environments/dev.tfvars:14` `ecr_image_retention_count=5` (Fase 7.5) + `terraform/modules/compute/main.tf:46-76` lifecycle `countNumber = var.ecr_image_retention_count`
-- Mantiene las últimas 5 imágenes `sha-*` + `latest`/`v*`. Con 5 puedes volver hasta 4 deploys atrás sin rebuild.
-- Si `countNumber=1` (antiguo) solo quedaba `latest`, imposible rollback a `sha` previo — **Fase 7.5 lo corrige**.
+- `ecr_image_retention_count=5` en `terraform/environments/dev.tfvars` (Fase 7.5) + lifecycle `countNumber = var.ecr_image_retention_count` en `terraform/modules/compute/main.tf`
+- Mantiene las últimas 5 imágenes `sha-*` (no hay `:latest`). Con 5 podés volver hasta 4 deploys atrás sin rebuild.
+- Cada tag `sha-*` es inmutable y `deploy.sh` fija el digest `image@sha256:...` en la task definition; el rollback por tag vuelve a resolver ese mismo digest. Si el tag ya fue purgado por la lifecycle, usá una revisión previa de task definition (Opción B): no hay digest que desplegar desde ECR.
+- Si `countNumber=1`, la ventana de rollback es solo la revisión inmediatamente anterior; subilo si necesitás más historia.
 
 ## Cuándo hacer rollback manual vs esperar auto
 
@@ -111,8 +112,8 @@ terraform plan -var-file=environments/dev.tfvars
 
 ## Referencias
 
-- `terraform/modules/compute/main.tf:345-400` ECS service `circuit_breaker` + `lifecycle ignore_changes`
-- `scripts/deploy.sh:1` verify + rollback detection
+- `terraform/modules/compute/main.tf` ECS service `deployment_circuit_breaker` + `lifecycle ignore_changes`
+- `scripts/deploy.sh` verify + rollback detection
 - `docs/runbooks/deploy.md:1` deploy normal + promoción dev→staging→prod
 - `docs/runbooks/restore.md:1` restore/PITR cuando el problema es de datos o esquema
 - `migrations/run.js:1` checksums + idempotencia (expand/contract)

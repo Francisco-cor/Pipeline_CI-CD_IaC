@@ -33,9 +33,13 @@ terraform apply
 terraform output github_actions_role_arn
 terraform output terraform_role_arn
 
-# 3) Guardar los ARN como secretos (nunca como claves de acceso)
-#    Deploy: secreto de repo y, opcionalmente, override por environment.
-gh secret set AWS_ROLE_ARN --body "<arn de github_actions_role_arn>"
+# 3) Guardar los ARN como secretos por environment (nunca claves de acceso).
+#    El rol de deploy se llama <project>-<environment>-github-actions y sus
+#    permisos ECS/PassRole están acotados a ese entorno: cada environment
+#    necesita SU propio ARN.
+gh secret set AWS_ROLE_ARN --env dev --body "<arn de ...-dev-github-actions>"
+gh secret set AWS_ROLE_ARN --env staging --body "<arn de ...-staging-github-actions>"
+gh secret set AWS_ROLE_ARN --env prod --body "<arn de ...-prod-github-actions>"
 
 #    Terraform: solo los environments que lo usan. Si se define a nivel repo,
 #    cualquier job con el workflow pinneado puede resolverlo; a nivel
@@ -44,6 +48,10 @@ for env in terraform-dev terraform-staging terraform-prod destroy; do
   gh secret set AWS_TERRAFORM_ROLE_ARN --env "$env" --body "<arn de terraform_role_arn>"
 done
 ```
+
+El secreto de repositorio `AWS_ROLE_ARN` (si existe) solo es un fallback para
+dev; no alcanza para staging/prod porque el rol de dev no tiene permisos sobre
+esos clusters.
 
 `AWS_ROLE_ARN` es el rol de deploy (ECR/ECS). `AWS_TERRAFORM_ROLE_ARN` es el
 rol separado de plan/teardown, que solo puede leer el state y refrescar
@@ -81,6 +89,44 @@ No adjuntes `AdministratorAccess`: el objetivo es que el rol de deploy no pueda
 borrar el stack y que el de Terraform tenga únicamente los permisos de los
 recursos de `terraform/`. Sin policy adjunta, `terraform plan` funciona y
 `terraform destroy` falla cerrado.
+
+## Bootstrap por entorno (promoción real)
+
+`terraform/bootstrap/variables.tf` tiene `environment` (default `dev`) y nombra
+los roles `<project>-<environment>-github-actions` / `-terraform`. Para que
+staging/prod tengan credenciales propias hay que aplicar el stack una vez por
+entorno, con su propio bucket de state:
+
+```bash
+export GITHUB_REPO="<owner/repo>"
+ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+for env in staging prod; do
+  ./scripts/bootstrap-backend.sh erp-pipeline "$env" us-east-2
+  (
+    cd terraform/bootstrap
+    terraform init -reconfigure -backend-config="../environments/backend-bootstrap-${env}.hcl"
+    # El provider OIDC es único por cuenta. Si ya existe (normal cuando dev ya
+    # se aplicó), importalo en este state para no intentar crearlo de nuevo.
+    terraform import aws_iam_openid_connect_provider.github_actions \
+      "arn:aws:iam::${ACCOUNT_ID}:oidc-provider/token.actions.githubusercontent.com"
+    terraform apply -var "environment=${env}" -var "github_repo=${GITHUB_REPO}"
+    echo "${env} deploy role: $(terraform output -raw github_actions_role_arn)"
+    echo "${env} terraform role: $(terraform output -raw terraform_role_arn)"
+  )
+done
+```
+
+Guardá cada salida como `AWS_ROLE_ARN` del GitHub Environment con el mismo
+nombre (`staging`, `prod`, ...) y el rol de Terraform como
+`AWS_TERRAFORM_ROLE_ARN` en `terraform-<env>` y `destroy`. Repetí también para
+dev si querés que dev use su propio environment; el secreto de repo sigue
+sirviendo como fallback para dev.
+
+Con los roles creados, el pipeline puede asumir staging/prod. El otro requisito
+es una URL estable: staging necesita ALB + ACM (+ NAT, que el root module exige
+para habilitar el ALB). Con `staging.tfvars` actual (`enable_alb=false`) no hay
+endpoint estable; en ese estado `ENABLE_PROMOTION` debe quedar en `false` (ver
+`docs/runbooks/deploy.md`).
 
 ## Migración desde el layout viejo (el rol ya existe en AWS)
 
@@ -144,7 +190,9 @@ terraform output terraform_role_arn
 Y desde GitHub:
 
 ```bash
-gh secret list                      # AWS_ROLE_ARN (+ overrides de environment)
+gh secret list --env dev            # AWS_ROLE_ARN (rol dev)
+gh secret list --env staging        # AWS_ROLE_ARN (rol staging)
+gh secret list --env prod           # AWS_ROLE_ARN (rol prod)
 gh secret list --env destroy        # AWS_TERRAFORM_ROLE_ARN
 gh secret list --env terraform-dev  # idem
 
@@ -187,9 +235,11 @@ gh variable delete AUTO_CLEANUP_ENABLED
 
 ## Notas
 
-- El stack de bootstrap se aplica **una vez por cuenta AWS**. El repo usa dos
-  ARN (no credenciales): `AWS_ROLE_ARN` para deploy y
-  `AWS_TERRAFORM_ROLE_ARN` para plan/teardown.
+- El stack de bootstrap se aplica **una vez por entorno** (dev/staging/prod)
+  sobre una misma cuenta AWS. El repo usa dos ARN (no credenciales):
+  `AWS_ROLE_ARN` para deploy (secreto de cada environment) y
+  `AWS_TERRAFORM_ROLE_ARN` para plan/teardown (secreto de `terraform-<env>` y
+  `destroy`).
 - No agregar el provider/rol de vuelta a `terraform/cicd.tf`: volvería a
   quedar dentro del destroy.
 - El provider, el rol y su policy tienen `lifecycle { prevent_destroy = true }`
