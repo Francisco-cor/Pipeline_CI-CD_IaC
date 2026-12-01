@@ -172,6 +172,10 @@ resource "aws_ecs_task_definition" "app" {
     redis_url        = var.redis_url
     redis_secret_arn = var.redis_secret_arn
     sqs_queue_url    = var.sqs_queue_url
+    # Without a shared Redis every task would cache in its own process, and a
+    # write on task A could not invalidate task B. Disable reads instead: with
+    # enable_redis=false (the default) productos always hits PostgreSQL.
+    cache_enabled = var.enable_redis ? "true" : "false"
     # All six containers share the task network namespace (awsvpc + sidecars),
     # so loopback is the only URL that resolves at runtime. Split services and
     # add service discovery before advertising a *.local name here.

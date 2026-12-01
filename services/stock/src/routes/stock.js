@@ -75,9 +75,14 @@ router.post(
       await enqueueStockActualizado(client, movimiento);
       await client.query('COMMIT');
 
-      // Invalida cache productos (stock cambió) — best effort
-      cache.del('productos:list:*').catch(() => {});
-      cache.del(`productos:id:${producto_id}`).catch(() => {});
+      // Invalidate product cache before responding: a 201 must not precede the
+      // invalidation, otherwise a reader can observe the pre-movement stock.
+      // Failures stay best effort — the movement is already committed and a
+      // cached read expires within CACHE_TTL.
+      await Promise.all([
+        cache.del('productos:list:*').catch(() => {}),
+        cache.del(`productos:id:${producto_id}`).catch(() => {}),
+      ]);
 
       res.status(201).json({ data: movimiento });
     } catch (err) {

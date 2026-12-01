@@ -72,7 +72,7 @@
       { "name": "REDIS_URL", "value": "${redis_url}" },
 %{ endif }
       { "name": "CACHE_TTL", "value": "${cache_ttl}" },
-      { "name": "CACHE_ENABLED", "value": "true" }
+      { "name": "CACHE_ENABLED", "value": "${cache_enabled}" }
     ],
     "secrets": [
       { "name": "DATABASE_URL", "valueFrom": "${db_secret_arn}" },
@@ -113,6 +113,10 @@
       { "name": "CORS_ORIGIN", "value": "${cors_origin}" },
       { "name": "ENABLE_DIAGNOSTICS", "value": "false" },
       { "name": "TRUST_PROXY", "value": "1" },
+%{ if redis_secret_arn == "" }
+      { "name": "REDIS_URL", "value": "${redis_url}" },
+%{ endif }
+      { "name": "CACHE_ENABLED", "value": "${cache_enabled}" },
       { "name": "PRODUCTOS_URL", "value": "${productos_url}" },
       { "name": "SQS_QUEUE_URL", "value": "${sqs_queue_url}" },
       { "name": "CIRCUIT_FAILURE_THRESHOLD", "value": "5" },
@@ -120,7 +124,8 @@
     ],
     "secrets": [
       { "name": "DATABASE_URL", "valueFrom": "${db_secret_arn}" },
-      { "name": "JWT_SECRET", "valueFrom": "${jwt_secret_arn}" }
+      { "name": "JWT_SECRET", "valueFrom": "${jwt_secret_arn}" }%{ if redis_secret_arn != "" },
+      { "name": "REDIS_URL", "valueFrom": "${redis_secret_arn}" }%{ endif }
     ],
     "healthCheck": {
       "command": ["CMD-SHELL", "wget -qO- http://127.0.0.1:3002/health/live || exit 1"],
@@ -160,7 +165,8 @@
       { "name": "REDIS_URL", "value": "${redis_url}" },
 %{ endif }
       { "name": "SQS_QUEUE_URL", "value": "${sqs_queue_url}" },
-      { "name": "CACHE_TTL", "value": "${cache_ttl}" }
+      { "name": "CACHE_TTL", "value": "${cache_ttl}" },
+      { "name": "CACHE_ENABLED", "value": "${cache_enabled}" }
     ],
     "secrets": [
       { "name": "DATABASE_URL", "valueFrom": "${db_secret_arn}" },

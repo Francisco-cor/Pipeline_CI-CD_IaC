@@ -25,6 +25,26 @@ ports are `3001`–`3004`. OpenAPI 3.1: [`openapi.yaml`](openapi.yaml).
 ECS uses `/health/live` for container health so a database failover does not
 restart the task in a loop. The ALB uses `/health` on nginx.
 
+## Cache
+
+`GET /productos` (list) and `GET /productos/:id` (detail) are cached for
+`CACHE_TTL` seconds (default 30) and report `X-Cache: HIT` or `MISS`. Mutations
+invalidate the list and the affected detail key before responding:
+`POST`/`PUT`/`DELETE /productos`, `POST /ordenes` and `POST /stock`.
+
+Invalidation is only effective when every writer shares the same `REDIS_URL`:
+
+- compose injects `REDIS_URL=redis://redis:6379` into `productos`, `ordenes` and
+  `stock`, so a write on any replica is visible to the next read.
+- in ECS both the ElastiCache secret and `CACHE_ENABLED` derive from
+  `enable_redis`; with Redis disabled, `productos` starts with
+  `CACHE_ENABLED=false` and reads PostgreSQL instead of keeping a per-task
+  memory cache that no other task can invalidate.
+- if Redis is down at runtime, each process falls back to its in-memory mirror.
+  Until the TTL expires a cached read can then lag the committed stock by up to
+  `CACHE_TTL` seconds. Reservations are not affected: orders revalidate stock
+  under `SELECT ... FOR UPDATE` inside the transaction.
+
 ## Pagination
 
 ```http
@@ -148,7 +168,7 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:80/api/v1/productos
   atomically. A 201 means stock was reserved once and the total matches the
   items.
 - `POST /stock` is the manual adjustment path; it is idempotent and invalidates
-  the product cache.
+  the product cache before returning the 201.
 - `PUT /productos/:id` never changes stock. Editing a movement is rejected by a
   database trigger; use a compensating movement.
 
