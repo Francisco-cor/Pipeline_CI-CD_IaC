@@ -12,6 +12,27 @@ x-otel-env: &otel-env
   OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://jaeger:4318/v1/traces}
   TRACE_SAMPLE_RATIO: ${TRACE_SAMPLE_RATIO:-0.1}
 
+# json-file rotation for every stateless container. The stateful services
+# (postgres, redis, jaeger) are intentionally excluded from this and the
+# hardening anchor; they need writable data/runtime paths.
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: '10m'
+    max-file: '3'
+
+# Hardening for containers that own no persistent state. nginx and frontend
+# override tmpfs/caps/limits below; see docs/local-dev.md.
+x-stateless: &stateless
+  security_opt: ['no-new-privileges:true']
+  cap_drop: ['ALL']
+  read_only: true
+  tmpfs: ['/tmp:size=16m']
+  pids_limit: 200
+  mem_limit: 256m
+  cpus: 0.5
+  logging: *default-logging
+
 services:
   postgres:
     image: postgres:15-alpine
@@ -33,6 +54,9 @@ services:
     restart: unless-stopped
 
   migrations:
+    <<: *stateless
+    mem_limit: 128m
+    cpus: 0.25
     build:
       context: .
       dockerfile: migrations/Dockerfile
@@ -61,6 +85,7 @@ services:
     restart: unless-stopped
 
   productos:
+    <<: *stateless
     init: true
     build:
       context: .
@@ -101,6 +126,7 @@ services:
     restart: unless-stopped
 
   ordenes:
+    <<: *stateless
     init: true
     build:
       context: .
@@ -146,6 +172,7 @@ services:
     restart: unless-stopped
 
   stock:
+    <<: *stateless
     init: true
     build:
       context: .
@@ -186,6 +213,15 @@ services:
     restart: unless-stopped
 
   nginx:
+    <<: *stateless
+    # The master stays root to bind :80 and launch workers as `nginx`.
+    # CAP_CHOWN creates the temp dirs, SETUID/SETGID drop the workers, and
+    # NET_BIND_SERVICE is the only capability needed for the privileged port.
+    tmpfs: ['/tmp:size=16m', '/var/cache/nginx:size=16m', '/var/run:size=1m']
+    cap_add: ['NET_BIND_SERVICE', 'CHOWN', 'SETUID', 'SETGID']
+    pids_limit: 100
+    mem_limit: 128m
+    cpus: 0.25
     build:
       context: ./nginx
       dockerfile: Dockerfile
@@ -213,6 +249,7 @@ services:
   # parse time, so it must be part of the default stack instead of an optional
   # profile; the frontend remains optional below.
   gateway:
+    <<: *stateless
     init: true
     build:
       context: .
@@ -255,6 +292,14 @@ services:
 
   # Fase 11.2 — frontend static dashboard (optional) — docker compose --profile frontend up
   frontend:
+    <<: *stateless
+    # Same nginx image and user model as the edge, but it listens on :8080, so
+    # it needs neither NET_BIND_SERVICE nor a privileged port.
+    tmpfs: ['/tmp:size=16m', '/var/cache/nginx:size=16m', '/var/run:size=1m']
+    cap_add: ['CHOWN', 'SETUID', 'SETGID']
+    pids_limit: 100
+    mem_limit: 128m
+    cpus: 0.25
     build:
       context: ./frontend
       dockerfile: Dockerfile

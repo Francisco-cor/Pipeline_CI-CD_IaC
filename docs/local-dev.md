@@ -55,6 +55,20 @@ PostgreSQL publishes `5432` so integration tests and `make test` can connect to
 Redis is internal-only (`redis://redis:6379`); the app also has an in-memory
 fallback when `REDIS_URL` is empty.
 
+### Container hardening
+
+Every stateless container (`migrations`, the four services, `nginx`, `frontend`)
+runs with `no-new-privileges`, `cap_drop: [ALL]`, a read-only root filesystem
+and a 16 MB `/tmp` tmpfs; limits and log rotation live in the `x-stateless`
+anchor of `docker-compose.yml`. NGINX also keeps `/var/cache/nginx` and
+`/var/run` on tmpfs and adds only `CHOWN`, `SETUID`, `SETGID` and
+`NET_BIND_SERVICE` (the dashboard listens on 8080, so it omits the last one).
+The official entrypoint detects the read-only root and skips its configuration
+rewrite, so no Dockerfile override is needed.
+
+`postgres`, `redis` and `jaeger` are the documented exception: they own data or
+runtime state and keep a writable root and the default capabilities.
+
 Integration tests never write the `public` schema: each Jest worker creates and
 migrates `test_<service>_w<N>` before every test file (see
 `packages/test-helpers/src/schema.js`). Re-running the suite therefore cannot
