@@ -27,3 +27,6 @@ CHANGELOG.md
 # Dotenv template: Prettier has no dotenv parser, so the explicit
 # `.env.example` check used to fail with "No parser could be inferred".
 .env.example
+
+# nginx has no Prettier parser; `nginx -t` validates these configs instead.
+nginx/**/*.conf
