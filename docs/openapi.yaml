@@ -53,7 +53,7 @@ paths:
       summary: productos health (DB)
       responses:
         '200': { $ref: '#/components/responses/HealthOk' }
-        '500': { $ref: '#/components/responses/HealthFail' }
+        '503': { $ref: '#/components/responses/HealthFail' }
   /api/v1/productos/health:
     get:
       security: []
@@ -61,7 +61,7 @@ paths:
       summary: productos health versioned alias
       responses:
         '200': { $ref: '#/components/responses/HealthOk' }
-        '500': { $ref: '#/components/responses/HealthFail' }
+        '503': { $ref: '#/components/responses/HealthFail' }
 
   /api/ordenes/health:
     get:
@@ -70,7 +70,7 @@ paths:
       summary: ordenes health
       responses:
         '200': { $ref: '#/components/responses/HealthOk' }
-        '500': { $ref: '#/components/responses/HealthFail' }
+        '503': { $ref: '#/components/responses/HealthFail' }
   /api/v1/ordenes/health:
     get:
       security: []
@@ -78,6 +78,7 @@ paths:
       summary: ordenes health versioned
       responses:
         '200': { $ref: '#/components/responses/HealthOk' }
+        '503': { $ref: '#/components/responses/HealthFail' }
 
   /api/stock/health:
     get:
@@ -86,7 +87,7 @@ paths:
       summary: stock health
       responses:
         '200': { $ref: '#/components/responses/HealthOk' }
-        '500': { $ref: '#/components/responses/HealthFail' }
+        '503': { $ref: '#/components/responses/HealthFail' }
   /api/v1/stock/health:
     get:
       security: []
@@ -94,6 +95,7 @@ paths:
       summary: stock health versioned
       responses:
         '200': { $ref: '#/components/responses/HealthOk' }
+        '503': { $ref: '#/components/responses/HealthFail' }
 
   /api/productos:
     get:
@@ -349,7 +351,7 @@ paths:
       summary: Readiness (DB check)
       responses:
         '200': { $ref: '#/components/responses/HealthOk' }
-        '500': { $ref: '#/components/responses/HealthFail' }
+        '503': { $ref: '#/components/responses/HealthFail' }
 
   /api/v1/productos/{id}:
     parameters:
@@ -695,7 +697,7 @@ components:
               latency_ms: { type: integer }
               uptime_s: { type: integer }
     HealthFail:
-      description: unhealthy
+      description: not ready (DB or a dependency is down, or the service is draining)
       content:
         application/json:
           schema:
@@ -704,3 +706,7 @@ components:
               status: { type: string, example: error }
               service: { type: string }
               db: { type: string, example: disconnected }
+              checks:
+                type: object
+                additionalProperties: { type: string }
+              uptime_s: { type: integer }
