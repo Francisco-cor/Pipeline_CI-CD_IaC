@@ -40,12 +40,12 @@ const activeRequests = new client.Gauge({
 // Middleware que mide duración y loggea EMF para CloudWatch
 function normalizedRoute(req) {
   // At finish time Express has matched the route, so req.route.path is the
-  // low-cardinality template (/:id) instead of the raw URL. Unmatched routes
-  // are normalised by replacing numeric and UUID segments.
+  // low-cardinality template (/:id) instead of the raw URL.
   if (req.route && req.route.path) return `${req.baseUrl || ''}${req.route.path}`;
-  return String(req.path || '/')
-    .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/gi, ':id')
-    .replace(/\/\d+(?=\/|$)/g, '/:id');
+  // Unmatched requests (404/401 before routing) must not use the raw path as a
+  // label: arbitrary URL segments would create unbounded series in the
+  // registry and in CloudWatch. Keep them in one fixed bucket instead.
+  return 'unmatched';
 }
 
 function metricsMiddleware(req, res, next) {
@@ -119,6 +119,7 @@ module.exports = {
   httpRequestDuration,
   httpRequestsTotal,
   activeRequests,
+  normalizedRoute,
   metricsMiddleware,
   metricsHandler,
 };
