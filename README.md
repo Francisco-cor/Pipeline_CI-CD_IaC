@@ -125,20 +125,25 @@ Trivy, Checkov and TFLint.
 The most useful variables are documented in [`.env.example`](.env.example) and
 [`docs/local-dev.md`](docs/local-dev.md). Highlights:
 
-| Variable                        | Purpose                                    | Default                    |
-| ------------------------------- | ------------------------------------------ | -------------------------- |
-| `DATABASE_URL`                  | PostgreSQL connection string               | compose postgres           |
-| `DB_SSL_MODE`                   | `disable`, `require`, `verify-full`        | derived from environment   |
-| `AUTH_ENABLED`                  | JWT authentication                         | `false` local, `true` prod |
-| `JWT_SECRET` / `JWT_PUBLIC_KEY` | HS256 secret or RS256 public key           | —                          |
-| `JWT_ISSUER` / `JWT_AUDIENCE`   | optional claim enforcement                 | empty                      |
-| `CORS_ORIGIN`                   | comma-separated allowlist                  | fail closed in prod        |
-| `REDIS_URL`                     | cache; `rediss://` with AUTH in AWS        | memory fallback            |
-| `SQS_QUEUE_URL`                 | outbox relay / consumer                    | disabled                   |
-| `ENABLE_DIAGNOSTICS`            | `/metrics`, `/health/details`, `/_circuit` | `false` prod               |
-| `OUTBOX_MAX_ATTEMPTS`           | terminal failure budget                    | `10`                       |
-| `IDEMPOTENCY_TTL_HOURS`         | idempotency retention                      | `24`                       |
-| `TRUST_PROXY`                   | proxy hops or CIDR range                   | `1`                        |
+| Variable                        | Purpose                                     | Default                    |
+| ------------------------------- | ------------------------------------------- | -------------------------- |
+| `DATABASE_URL`                  | PostgreSQL connection string                | compose postgres           |
+| `DB_SSL_MODE`                   | `disable`, `require`, `verify-full`         | derived from environment   |
+| `AUTH_ENABLED`                  | JWT authentication                          | `false` local, `true` prod |
+| `JWT_SECRET` / `JWT_PUBLIC_KEY` | HS256 secret or RS256 public key            | —                          |
+| `JWT_ISSUER` / `JWT_AUDIENCE`   | optional claim enforcement                  | empty                      |
+| `CORS_ORIGIN`                   | comma-separated allowlist                   | fail closed in prod        |
+| `REDIS_URL`                     | cache; `rediss://` with AUTH in AWS         | memory fallback            |
+| `SQS_QUEUE_URL`                 | outbox relay / consumer                     | disabled                   |
+| `ENABLE_DIAGNOSTICS`            | `/metrics`, `/health/details`, `/_circuit`  | `false` prod               |
+| `OUTBOX_MAX_ATTEMPTS`           | terminal failure budget                     | `10`                       |
+| `IDEMPOTENCY_TTL_HOURS`         | idempotency retention                       | `24`                       |
+| `RETENTION_AUDIT_DAYS`          | `audit_log` retention window                | `90`                       |
+| `RETENTION_OUTBOX_DAYS`         | published outbox retention                  | `7`                        |
+| `RETENTION_OUTBOX_DEAD_DAYS`    | dead outbox retention                       | `30`                       |
+| `RETENTION_OUTBOX_PENDING_DAYS` | pending outbox window (`--include-pending`) | `30`                       |
+| `RETENTION_INBOX_DAYS`          | `inbox_events` retention                    | `30`                       |
+| `TRUST_PROXY`                   | proxy hops or CIDR range                    | `1`                        |
 
 No secret belongs in `.env` committed to git, a Terraform variable file, or the
 task definition. In AWS, secrets live in SSM `SecureString` and are injected by

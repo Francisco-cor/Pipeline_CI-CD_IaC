@@ -3,7 +3,7 @@
 # Fase 2: agrega atajos para compose, lint, test, format
 # Uso: make help
 
-.PHONY: help doctor setup hooks dev dev-detached prod down logs ps test test-unit test-e2e-ui tracing lint lint-fix format format-check docs-links commitlint nuke clean verify verify-full tf-fmt tf-validate tf-lint tf-checkov tf-plan-dev tf-plan-prod sec-scan
+.PHONY: help doctor setup hooks dev dev-detached prod down logs ps test test-unit test-e2e-ui tracing lint lint-fix format format-check docs-links commitlint retention-dry-run retention nuke clean verify verify-full tf-fmt tf-validate tf-lint tf-checkov tf-plan-dev tf-plan-prod sec-scan
 
 # Por defecto muestra ayuda
 help:
@@ -26,6 +26,8 @@ help:
 	@echo "  make format-check   - prettier --check (Fase 6.5)"
 	@echo "  make docs-links     - valida links relativos en .md tracked (sin red)"
 	@echo "  make commitlint     - valida conventional commits (RANGE=main..HEAD opcional)"
+	@echo "  make retention-dry-run - reporta filas a borrar sin tocar datos (default)"
+	@echo "  make retention      - borra en lotes (--apply; sin archivo salvo RETENTION_ARGS)"
 	@echo "  make tf-validate    - terraform init -backend=false && validate (Fase 6.4)"
 	@echo "  make tf-lint        - tflint --init && --recursive (Fase 6.4)"
 	@echo "  make tf-checkov     - checkov -d terraform --quiet (Fase 6.4)"
@@ -120,6 +122,17 @@ docs-links:
 
 commitlint:
 	node scripts/commitlint.js "$${RANGE:-HEAD}"
+
+# ---------------------------------------------------------------------------
+# Retención (dry-run por defecto; `retention` muta datos y NO está en verify)
+# Ventanas en RETENTION_* (.env.example). Flags extra: RETENTION_ARGS, p. ej.
+#   make retention RETENTION_ARGS="--archive-dir /var/lib/erp-retention"
+# ---------------------------------------------------------------------------
+retention-dry-run:
+	node scripts/retention.js --dry-run $(RETENTION_ARGS)
+
+retention:
+	node scripts/retention.js --apply $(RETENTION_ARGS)
 
 # ---------------------------------------------------------------------------
 # Infra (Fase 6.4 + 7.1)
