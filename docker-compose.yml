@@ -68,6 +68,7 @@ services:
     container_name: erp-productos
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-erpadmin}:${POSTGRES_PASSWORD:-test_password}@postgres:5432/${POSTGRES_DB:-erpdb}
+      DB_POOL_MAX: ${DB_POOL_MAX:-5}
       PORT: ${PORT_PRODUCTOS:-3001}
       SERVICE_NAME: svc-productos
       NODE_ENV: ${NODE_ENV:-development}
@@ -107,6 +108,7 @@ services:
     container_name: erp-ordenes
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-erpadmin}:${POSTGRES_PASSWORD:-test_password}@postgres:5432/${POSTGRES_DB:-erpdb}
+      DB_POOL_MAX: ${DB_POOL_MAX:-5}
       PORT: ${PORT_ORDENES:-3002}
       SERVICE_NAME: svc-ordenes
       NODE_ENV: ${NODE_ENV:-development}
@@ -151,6 +153,7 @@ services:
     container_name: erp-stock
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-erpadmin}:${POSTGRES_PASSWORD:-test_password}@postgres:5432/${POSTGRES_DB:-erpdb}
+      DB_POOL_MAX: ${DB_POOL_MAX:-5}
       PORT: ${PORT_STOCK:-3003}
       SERVICE_NAME: svc-stock
       NODE_ENV: ${NODE_ENV:-development}
@@ -217,6 +220,7 @@ services:
     container_name: erp-gateway
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-erpadmin}:${POSTGRES_PASSWORD:-test_password}@postgres:5432/${POSTGRES_DB:-erpdb}
+      DB_POOL_MAX: ${DB_POOL_MAX:-5}
       PORT: ${PORT_GATEWAY:-3004}
       SERVICE_NAME: svc-gateway
       NODE_ENV: ${NODE_ENV:-development}

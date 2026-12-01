@@ -23,3 +23,7 @@ docs/screenshots/
 # Formatting it would be reverted on the next release, so keep it out of
 # the prettier gate.
 CHANGELOG.md
+
+# Dotenv template: Prettier has no dotenv parser, so the explicit
+# `.env.example` check used to fail with "No parser could be inferred".
+.env.example

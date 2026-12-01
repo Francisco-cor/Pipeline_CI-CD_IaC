@@ -129,6 +129,7 @@ The most useful variables are documented in [`.env.example`](.env.example) and
 | ------------------------------- | ------------------------------------------- | -------------------------- |
 | `DATABASE_URL`                  | PostgreSQL connection string                | compose postgres           |
 | `DB_SSL_MODE`                   | `disable`, `require`, `verify-full`         | derived from environment   |
+| `DB_POOL_MAX`                   | pg pool per service                         | `3` unchanged, `5` compose |
 | `AUTH_ENABLED`                  | JWT authentication                          | `false` local, `true` prod |
 | `JWT_SECRET` / `JWT_PUBLIC_KEY` | HS256 secret or RS256 public key            | —                          |
 | `JWT_ISSUER` / `JWT_AUDIENCE`   | optional claim enforcement                  | empty                      |

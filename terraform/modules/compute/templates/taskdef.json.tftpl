@@ -68,6 +68,7 @@
       { "name": "CORS_ORIGIN", "value": "${cors_origin}" },
       { "name": "ENABLE_DIAGNOSTICS", "value": "false" },
       { "name": "TRUST_PROXY", "value": "1" },
+      { "name": "DB_POOL_MAX", "value": "5" },
 %{ if redis_secret_arn == "" }
       { "name": "REDIS_URL", "value": "${redis_url}" },
 %{ endif }
@@ -113,6 +114,7 @@
       { "name": "CORS_ORIGIN", "value": "${cors_origin}" },
       { "name": "ENABLE_DIAGNOSTICS", "value": "false" },
       { "name": "TRUST_PROXY", "value": "1" },
+      { "name": "DB_POOL_MAX", "value": "5" },
 %{ if redis_secret_arn == "" }
       { "name": "REDIS_URL", "value": "${redis_url}" },
 %{ endif }
@@ -161,6 +163,7 @@
       { "name": "CORS_ORIGIN", "value": "${cors_origin}" },
       { "name": "ENABLE_DIAGNOSTICS", "value": "false" },
       { "name": "TRUST_PROXY", "value": "1" },
+      { "name": "DB_POOL_MAX", "value": "5" },
 %{ if redis_secret_arn == "" }
       { "name": "REDIS_URL", "value": "${redis_url}" },
 %{ endif }
@@ -207,6 +210,7 @@
       { "name": "CORS_ORIGIN", "value": "${cors_origin}" },
       { "name": "ENABLE_DIAGNOSTICS", "value": "false" },
       { "name": "TRUST_PROXY", "value": "1" },
+      { "name": "DB_POOL_MAX", "value": "5" },
       { "name": "ORDENES_URL", "value": "${ordenes_url}" },
       { "name": "PRODUCTOS_URL", "value": "${productos_url}" }
     ],

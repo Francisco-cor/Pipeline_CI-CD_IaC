@@ -147,6 +147,11 @@ resource "aws_ecs_task_definition" "app" {
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
 
+  # DB pool sizing: DB_POOL_MAX=5 in each of the four Node services, so the
+  # prod baseline of 2 tasks holds 40 connections. Even at the autoscaling max
+  # of 4 tasks it reaches 80, below the ~85 max_connections of db.t3.micro,
+  # but with little headroom: raise the instance class before raising the pool.
+  #
   # 1 vCPU / 2 GB: five Node processes plus nginx and the migrations task.
   # Per-container memoryReservation values in the template prevent one leaking
   # service from OOM-killing the whole task.
