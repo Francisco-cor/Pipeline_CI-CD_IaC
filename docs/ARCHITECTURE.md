@@ -104,7 +104,7 @@ Ver `README.md:29-76` (mermaid) y `ADR-001` para coste $0 (public subnets sin NA
 ## CI/CD (Fase 6 + 7 + 3B)
 
 - **Concurrency:** `pipeline.yml` `concurrency.group: workflow-ref` + `cancel-in-progress: ${{ github.event_name == 'pull_request' }}` (Fase 6.1): solo se cancelan PRs obsoletos, un push a `main` encola para no cortar un deploy. `teardown.yml` usa `teardown-ref`.
-- **Changes:** `pipeline.yml` `dorny/paths-filter@v3` → `productos/ordenes/stock/gateway/nginx/migrations/any_service` + `code`/`e2e`; `audit/test/trivy-fs/terraform/e2e` se saltean si no cambió el código (Fase 6.7).
+- **Changes:** `pipeline.yml` `dorny/paths-filter@v3` → `productos/ordenes/stock/gateway/nginx/migrations/any_service` + `code`/`e2e`; `code` incluye `certs/**` para que un cambio solo de certificados ejecute `test`/`audit`/`trivy-fs` y `build` no quede skipped por dependencias; `e2e` se saltea si no cambió el runtime y `terraform` corre cuando cambia `terraform/**` (Fase 6.7).
 - **Lint:** `pipeline.yml` un solo job root + `eslint --cache` sobre workspaces + `actions/cache .eslintcache` + summary (Fase 6.5).
 - **Format:** `pipeline.yml` `prettier --check` (Fase 6.5).
 - **Docs links:** `pipeline.yml` job `docs-links` ejecuta `scripts/check-docs-links.sh` (git + bash, sin DB/AWS/npm): falla si un `.md` tracked linkea un archivo relativo que no existe. Sumado a `ci-required` (Fase 4).
