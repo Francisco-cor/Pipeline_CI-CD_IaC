@@ -20,7 +20,11 @@
 #   terraform init -backend-config=../environments/backend-bootstrap-dev.hcl
 #   terraform apply
 #   terraform output github_actions_role_arn
-# Then store that value as the AWS_ROLE_ARN repository secret.
+#   terraform output terraform_role_arn
+# Store the deploy ARN as AWS_ROLE_ARN (repository secret, optionally overridden
+# per GitHub Environment) and the Terraform ARN as AWS_TERRAFORM_ROLE_ARN.
+# Both trust policies pin the workflow file and ref, so a branch cannot assume
+# them even when it declares a matching `environment:`.
 # -----------------------------------------------------------------------------
 
 # Fetch GitHub's OIDC certificate to get the thumbprint AWS requires.
@@ -69,8 +73,8 @@ data "aws_iam_policy_document" "github_actions_assume" {
     #
     # Jobs that declare `environment:` do NOT get a `ref:refs/heads/main`
     # subject; GitHub mints `repo:<owner>/<repo>:environment:<name>` instead.
-    # The trusted plan and the teardown run in such environments, so those
-    # subjects must be listed explicitly (no wildcard, failing closed).
+    # Those environment subjects are not branch-scoped, so the
+    # job_workflow_ref condition below is what keeps them on main.
     # var.github_repo format: "owner/repo-name"
     condition {
       test     = "StringLike"
@@ -87,6 +91,15 @@ data "aws_iam_policy_document" "github_actions_assume" {
         "repo:${var.github_repo}:environment:terraform-prod",
         "repo:${var.github_repo}:environment:destroy",
       ]
+    }
+
+    # Pin the token to the pipeline workflow running from main. Without this,
+    # any branch could declare `environment: dev` and receive an environment
+    # subject. No repo/ref wildcards: the value must match exactly.
+    condition {
+      test     = "StringEquals"
+      variable = "token.actions.githubusercontent.com:job_workflow_ref"
+      values   = ["${var.github_repo}/.github/workflows/pipeline.yml@refs/heads/main"]
     }
   }
 }
@@ -240,6 +253,18 @@ data "aws_iam_policy_document" "terraform_assume" {
         "repo:${var.github_repo}:environment:terraform-staging",
         "repo:${var.github_repo}:environment:terraform-prod",
         "repo:${var.github_repo}:environment:destroy",
+      ]
+    }
+
+    # Only the trusted plan and the teardown may assume this role, and only
+    # from main. The environment subjects above are shared by both workflows,
+    # so job_workflow_ref is what binds each one to its file and ref.
+    condition {
+      test     = "StringEquals"
+      variable = "token.actions.githubusercontent.com:job_workflow_ref"
+      values = [
+        "${var.github_repo}/.github/workflows/terraform-plan.yml@refs/heads/main",
+        "${var.github_repo}/.github/workflows/teardown.yml@refs/heads/main",
       ]
     }
   }

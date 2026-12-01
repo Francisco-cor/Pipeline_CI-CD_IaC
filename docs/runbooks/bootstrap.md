@@ -1,9 +1,9 @@
 # Runbook — Bootstrap de la identidad OIDC (GitHub Actions → AWS)
 
-> El provider OIDC, el rol `*-github-actions` y su policy viven en
-> `terraform/bootstrap/`, separados del stack de aplicación. Así el
-> `terraform destroy` nocturno de `terraform/` ya no puede borrar las
-> credenciales que usan todos los workflows.
+> El provider OIDC y los roles `*-github-actions` (deploy) y `*-terraform`
+> (plan/teardown) viven en `terraform/bootstrap/`, separados del stack de
+> aplicación. Así el `terraform destroy` nocturno de `terraform/` ya no puede
+> borrar las credenciales que usan todos los workflows.
 
 ## Por qué
 
@@ -33,20 +33,38 @@ terraform apply
 terraform output github_actions_role_arn
 terraform output terraform_role_arn
 
-# 3) Guardar los ARN como secretos del repo
+# 3) Guardar los ARN como secretos (nunca como claves de acceso)
+#    Deploy: secreto de repo y, opcionalmente, override por environment.
 gh secret set AWS_ROLE_ARN --body "<arn de github_actions_role_arn>"
-gh secret set AWS_TERRAFORM_ROLE_ARN --body "<arn de terraform_role_arn>"
+
+#    Terraform: solo los environments que lo usan. Si se define a nivel repo,
+#    cualquier job con el workflow pinneado puede resolverlo; a nivel
+#    environment queda además limitado al entorno del job.
+for env in terraform-dev terraform-staging terraform-prod destroy; do
+  gh secret set AWS_TERRAFORM_ROLE_ARN --env "$env" --body "<arn de terraform_role_arn>"
+done
 ```
 
 `AWS_ROLE_ARN` es el rol de deploy (ECR/ECS). `AWS_TERRAFORM_ROLE_ARN` es el
 rol separado de plan/teardown, que solo puede leer el state y refrescar
-recursos. `terraform-plan.yml` y `teardown.yml` usan el rol de Terraform y caen
-al de deploy si el secreto nuevo no existe todavía.
+recursos. `terraform-plan.yml` y `teardown.yml` usan **solo** el rol de
+Terraform: si el secreto falta, un step previo falla con un mensaje explícito
+antes de asumir el rol (ya no hay fallback al rol de deploy).
 
-El trust del rol de deploy acepta `ref:refs/heads/main` (build/lint) y los
-subjects `environment:dev|staging|prod` (jobs de deploy con GitHub Environment).
-El trust del rol de Terraform acepta solo
-`environment:terraform-{dev,staging,prod}` y `environment:destroy`.
+El trust del rol de deploy exige un `sub` de `ref:refs/heads/main` (build,
+trivy) o de `environment:dev|staging|prod` (jobs de deploy) **y** un
+`job_workflow_ref` igual a
+`<owner>/<repo>/.github/workflows/pipeline.yml@refs/heads/main`. El trust del
+rol de Terraform exige `environment:terraform-{dev,staging,prod}` o
+`environment:destroy` **y** un `job_workflow_ref` igual a
+`<owner>/<repo>/.github/workflows/terraform-plan.yml@refs/heads/main` o
+`<owner>/<repo>/.github/workflows/teardown.yml@refs/heads/main`.
+
+`sub` por environment no está atado a la rama (GitHub lo emite cuando el job
+declara `environment:`); `job_workflow_ref` es el que ata el token al archivo y
+a `main`. No hay wildcards de repo/ref: un dispatch desde otra rama no puede
+asumir ninguno de los dos roles, y `terraform-plan.yml`/`teardown.yml` además
+lo comprueban con `github.ref`.
 
 ### Permisos de mutación para apply/destroy
 
@@ -126,7 +144,9 @@ terraform output terraform_role_arn
 Y desde GitHub:
 
 ```bash
-gh secret list                      # AWS_ROLE_ARN + AWS_TERRAFORM_ROLE_ARN
+gh secret list                      # AWS_ROLE_ARN (+ overrides de environment)
+gh secret list --env destroy        # AWS_TERRAFORM_ROLE_ARN
+gh secret list --env terraform-dev  # idem
 
 # Prueba de asunción de rol sin destruir nada (workflow manual, main only):
 gh workflow run terraform-plan.yml -f environment=dev
@@ -159,10 +179,17 @@ gh variable delete AUTO_CLEANUP_ENABLED
   quedar dentro del destroy.
 - El provider, el rol y su policy tienen `lifecycle { prevent_destroy = true }`
   en `terraform/bootstrap/cicd.tf`; borrarlos requiere quitarlo a mano primero.
-- El trust de deploy acepta `ref:refs/heads/main` y
-  `environment:dev|staging|prod`. El de Terraform acepta solo
-  `environment:terraform-{dev,staging,prod}` / `environment:destroy`. Un job con
-  `environment:` no recibe el subject `ref:refs/heads/main`; omitir esos valores
+- El rol de deploy no tiene permisos de backend: no lista el bucket, ni lee,
+  escribe o borra objetos del state, ni toca el lock de DynamoDB. Esos permisos
+  viven solo en el rol de Terraform; un build/deploy comprometido no puede
+  reescribir el state.
+- El trust de deploy exige `ref:refs/heads/main` o
+  `environment:dev|staging|prod` **y** `job_workflow_ref` de `pipeline.yml` en
+  `main`. El de Terraform exige `environment:terraform-{dev,staging,prod}` /
+  `environment:destroy` **y** `job_workflow_ref` de `terraform-plan.yml` o
+  `teardown.yml` en `main`. Un job con `environment:` no recibe el subject
+  `ref:refs/heads/main`; el pin de workflow/ref es lo que impide que una rama
+  con el mismo environment asuma el rol. Omitir los subjects de environment
   producía el error "web identity token could not be validated".
 - El job `Terraform checks` valida `terraform/bootstrap` en cada PR sin
   backend ni credenciales.

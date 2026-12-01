@@ -34,12 +34,26 @@ jobs:
       - name: Checkout
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
+      # AWS_TERRAFORM_ROLE_ARN is the only accepted identity here. Fail with an
+      # actionable message instead of letting configure-aws-credentials report
+      # an opaque assume-role error.
+      - name: Require AWS_TERRAFORM_ROLE_ARN
+        env:
+          ROLE_ARN: ${{ secrets.AWS_TERRAFORM_ROLE_ARN }}
+        run: |
+          if [ -z "${ROLE_ARN}" ]; then
+            echo "ERROR: AWS_TERRAFORM_ROLE_ARN is not configured." >&2
+            echo "Create it with: gh secret set AWS_TERRAFORM_ROLE_ARN --env <environment> --body \"<terraform_role_arn output>\"" >&2
+            exit 1
+          fi
+
       - name: Configure AWS credentials via OIDC
         uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
-          # Prefer the read-only Terraform role; fall back to the deploy role so
-          # forks that have not created the new role keep working.
-          role-to-assume: ${{ secrets.AWS_TERRAFORM_ROLE_ARN || secrets.AWS_ROLE_ARN }}
+          # The trust policy pins this workflow file to refs/heads/main, so the
+          # Terraform role cannot be assumed from a branch or by another
+          # workflow.
+          role-to-assume: ${{ secrets.AWS_TERRAFORM_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
 
       - name: Setup Terraform
