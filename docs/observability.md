@@ -4,14 +4,15 @@
 
 ## Stack
 
-| Capa          | Qué                                                                                                                                                                               | Dónde                                                                                    |
-| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| **Logs**      | JSON `logger.js:14` `requestId` via `AsyncLocalStorage` + `requestIdMiddleware` + `X-Request-Id` header                                                                           | CloudWatch `/ecs/erp-pipeline-{env}` retention 7d dev / 90d prod (`compute/main.tf:110`) |
-| **Métricas**  | `prom-client` `http_request_duration_ms` (histogram) + `http_requests_total` + `http_active_requests` + EMF `HttpLatency/HttpRequestCount` → CloudWatch Metrics (`metrics.js:20`) | `GET /metrics` per-service + EMF via logs                                                |
-| **Dashboard** | 6 widgets CPU/Mem/Error/Latency p95/5xx/DB conns + log table top errors (`dashboard.tf:10`)                                                                                       | CloudWatch `erp-pipeline-{env}-overview`                                                 |
-| **Alarmas**   | `ServiceErrorCount>10/5m`, `p95>500ms`, `5xx>10/5m`, `DBConnections>80` → SNS `alert_email` (`observability.tf:49-110`)                                                           | SNS + `aws logs tail`                                                                    |
-| **Tracing**   | OTel SDK `NodeSDK` + instrumentaciones explícitas (http, express, pg, ioredis, aws-sdk) + `OTLPTraceExporter` (`tracing.js`) → X-Ray/OTel collector si `OTEL_ENABLED=true`        | `http://localhost:4318/v1/traces`                                                        |
-| **Health**    | `/health/live` liveness (sin DB), `/health/ready` readiness DB (503), `/health` nginx estático, `/health/details` pool (`health.js:60`)                                           | ECS container checks + ALB target group                                                  |
+| Capa             | Qué                                                                                                                                                                               | Dónde                                                                                                                            |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| **Logs**         | JSON `logger.js:14` `requestId` via `AsyncLocalStorage` + `requestIdMiddleware` + `X-Request-Id` header                                                                           | CloudWatch `/ecs/erp-pipeline-{env}` retention 7d dev / 90d prod (`compute/main.tf:110`)                                         |
+| **Logs DB/edge** | RDS `postgresql`/`upgrade` + Enhanced Monitoring (`RDSOSMetrics`); WAF request logs con `authorization`/`cookie` redactados; ALB access logs                                      | CloudWatch `/aws/rds/instance/...`, `aws-waf-logs-erp-pipeline-{env}`, S3 `...-alb-logs-.../alb/` (ver "Database and edge logs") |
+| **Métricas**     | `prom-client` `http_request_duration_ms` (histogram) + `http_requests_total` + `http_active_requests` + EMF `HttpLatency/HttpRequestCount` → CloudWatch Metrics (`metrics.js:20`) | `GET /metrics` per-service + EMF via logs                                                                                        |
+| **Dashboard**    | 6 widgets CPU/Mem/Error/Latency p95/5xx/DB conns + log table top errors (`dashboard.tf:10`)                                                                                       | CloudWatch `erp-pipeline-{env}-overview`                                                                                         |
+| **Alarmas**      | `ServiceErrorCount>10/5m`, `p95>500ms`, `5xx>10/5m`, `DBConnections>80` → SNS `alert_email` (`observability.tf:49-110`)                                                           | SNS + `aws logs tail`                                                                                                            |
+| **Tracing**      | OTel SDK `NodeSDK` + instrumentaciones explícitas (http, express, pg, ioredis, aws-sdk) + `OTLPTraceExporter` (`tracing.js`) → X-Ray/OTel collector si `OTEL_ENABLED=true`        | `http://localhost:4318/v1/traces`                                                                                                |
+| **Health**       | `/health/live` liveness (sin DB), `/health/ready` readiness DB (503), `/health` nginx estático, `/health/details` pool (`health.js:60`)                                           | ECS container checks + ALB target group                                                                                          |
 
 ---
 
@@ -110,7 +111,19 @@ fields @timestamp, service, ms, status, requestId, path
 
 ---
 
-## RDS — logs exportados y Enhanced Monitoring
+## Database and edge logs
+
+Los logs de base de datos y de borde cubren lo que las métricas agregadas no explican: una query lenta, una petición bloqueada por WAF y un 5xx del ALB. Los tres se configuran en Terraform, no en la consola, y se activan por entorno.
+
+| Recurso        | Telemetría                                                                         | Retención                                | Alarmas                                                       |
+| -------------- | ---------------------------------------------------------------------------------- | ---------------------------------------- | ------------------------------------------------------------- |
+| RDS PostgreSQL | `postgresql` y `upgrade` en CloudWatch Logs; Enhanced Monitoring en `RDSOSMetrics` | Sin retención hasta fijarla (30/90 días) | `rds-free-storage-low`, `rds-cpu-high`, `db-connections-high` |
+| WAFv2          | Log group `aws-waf-logs-erp-pipeline-{env}` con una entrada por request            | 30 días dev/staging, 90 días prod        | `waf-blocked-requests-high`                                   |
+| ALB            | Access logs en S3, prefijo `alb/`, cifrado SSE-S3 y bucket privado                 | 90 días por lifecycle                    | `alb-unhealthy-hosts`, `alb-5xx-ratio`, `alb-latency-p95`     |
+
+RDS exporta siempre; WAF solo existe con `enable_waf=true` y ALB solo con `enable_alb=true` y `enable_access_logs=true` (`null` equivale a `true` en prod y `false` en dev/staging).
+
+### RDS: exports y Enhanced Monitoring
 
 El módulo `terraform/modules/database` exporta dos logs de PostgreSQL a CloudWatch y activa Enhanced Monitoring por defecto:
 
@@ -137,7 +150,7 @@ La retención recomendada es 30 días en dev/staging y 90 en prod, alineada con 
 
 ---
 
-## WAF — logs de peticiones
+## WAF: logs de peticiones
 
 Con `enable_waf = true`, el módulo crea el log group `aws-waf-logs-erp-pipeline-{env}` y una `aws_wafv2_web_acl_logging_configuration` que envía a CloudWatch Logs todas las peticiones evaluadas por la Web ACL. El prefijo `aws-waf-logs-` es obligatorio para WAFv2. Retención: 30 días en dev/staging y 90 en prod; `log_retention_days` la sobreescribe.
 
@@ -169,7 +182,7 @@ El `httpRequest.requestId` del WAF es el identificador del balanceador, no el `X
 
 ---
 
-## ALB — access logs
+## ALB: access logs
 
 Con `enable_alb = true` y `enable_access_logs = true`, el ALB escribe un registro por petición en un bucket S3 dedicado:
 
@@ -197,7 +210,11 @@ Cada línea sigue el formato de access logs de ALB: tipo, timestamp, nombre del 
 
 **Coste.** El ALB no cobra por access logs; se paga el almacenamiento S3 (~$0.023/GB-mes) y las peticiones PUT/GET. Con el tráfico de este proyecto son céntimos al mes; el lifecycle de 90 días acota el crecimiento.
 
-**Alarmas que cubren el ALB:** `alb-unhealthy-hosts`, `alb-5xx-ratio` y `alb-latency-p95` (tabla de alarmas). Los access logs añaden la evidencia por request que las métricas agregadas no dan.
+### Alarmas y triaje
+
+Las alarmas que cubren estos recursos son las de la tabla de alarmas de este documento: `rds-free-storage-low`, `rds-cpu-high` y `db-connections-high` para RDS; `waf-blocked-requests-high` para WAF; `alb-unhealthy-hosts`, `alb-5xx-ratio` y `alb-latency-p95` para ALB. Ninguna se dispara por la ausencia de logs: un log group vacío solo significa que no hubo tráfico o que la exportación no está activa.
+
+El triaje paso a paso vive en `docs/runbooks/alert.md` (secciones 5, 6 y 8). Orden recomendado: dashboard y estado de la alarma, logs de la app por `requestId`, logs de RDS para la query, logs de WAF para la petición bloqueada y access logs para el 5xx del balanceador.
 
 ---
 
@@ -455,6 +472,7 @@ for i in {1..11}; do curl -s -X POST http://localhost:80/api/v1/productos -H "Co
 ## Costes
 
 - Logs retention 7d dev ($0.03/GB) vs 90d prod
+- Logs DB/edge: RDS y WAF pagan ingesta (unos $0.50/GB) y almacenamiento (unos $0.03/GB-mes) de CloudWatch Logs; ALB access logs pagan S3 (unos $0.023/GB-mes). Céntimos al mes con 30/90 días de retención.
 - Dashboard $3/mes
 - Alarmas $0.10/mes cada una (14 en prod = ~$1.40; dev sin ALB/WAF/SQS = ~$0.70)
 - Budgets: $0 (los primeros 2 budgets son gratuitos; el presupuesto de notificaciones es gratuito)
@@ -469,11 +487,15 @@ for i in {1..11}; do curl -s -X POST http://localhost:80/api/v1/productos -H "Co
 - **DR cross-region**: el restore drill valida RTO/RPO en la misma región. Un plan multi-región requiere réplica de lectura RDS, bucket de backups replicado y DNS failover (Route 53).
 - **AWS Backup / vault lock**: hoy la recuperación depende de snapshots automáticos de RDS (1 día dev/staging, 7 días prod). Un vault con retención larga e immutabilidad es el siguiente control.
 - **Cost Anomaly Detection**: los budgets avisan del gasto acumulado; un detector de anomalías avisa de un pico diario antes de llegar al umbral mensual.
+- **Athena sobre access logs**: hoy los access logs del ALB se consultan descargando objetos de S3. Una tabla Glue/Athena permitiría agregar por ruta, target y código de estado sin salir de SQL.
 
 ## Referencias
 
 - `packages/shared/src/logger.js:14` + `middleware.js:12` correlation-id
 - `packages/shared/src/metrics.js:20` prom-client + EMF
+- `terraform/modules/database/main.tf:1` RDS log exports + Enhanced Monitoring
+- `terraform/modules/waf/main.tf:1` WAF logging a CloudWatch
+- `terraform/modules/compute/main.tf:1` ALB access logs opcionales
 - `terraform/dashboard.tf:1` 8 widgets (incluye ECS tasks y ALB health)
 - `terraform/observability.tf:1` alarmas ECS/ALB/RDS/WAF/SQS + 2 metric filters
 - `terraform/budgets.tf:1` budget mensual + política SNS para Budgets

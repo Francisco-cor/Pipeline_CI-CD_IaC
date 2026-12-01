@@ -110,6 +110,14 @@ Runbooks relacionados:
 
 3. **Latencia p95 > 500ms**: comparar `TargetResponseTime` con `HttpLatency` (EMF). Si ALB es alto y app bajo, el cuello está en la red/NGINX; si ambos suben, revisar RDS (`pg_stat_statements`, `log_min_duration_statement=1000`), pool y CPU.
 4. **WAF**: si el 5xx coincide con un pico de `BlockedRequests`, revisar `docs/runbooks/alert.md#8-waf` antes de tocar reglas.
+5. **Access logs** (si `enable_access_logs=true`): cuando el 5xx o el timeout no se explica con las métricas, busca la petición en el bucket:
+
+   ```bash
+   aws s3 ls "s3://erp-pipeline-{env}-alb-logs-<account-id>-<region>/alb/AWSLogs/<account-id>/" --recursive | tail
+   aws s3 cp "s3://erp-pipeline-{env}-alb-logs-<account-id>-<region>/alb/AWSLogs/<account-id>/<region>/<year>/<month>/<day>/<file>.log.gz" - | gunzip | awk '$9 >= 500 || $10 >= 500'
+   ```
+
+   Los campos 9 y 10 son `elb_status_code` y `target_status_code`: si el 9 es 5xx y el 10 es 200, el fallo está entre el ALB y el target (timeout, reset o capacidad); si ambos son 5xx, el target devolvió el error. Ruta, formato y coste en `docs/observability.md#alb-access-logs`. Si está deshabilitado, no hay evidencia por request: usa el `requestId` de los logs de la app y las métricas del dashboard.
 
 ## 6. RDS
 
@@ -128,6 +136,16 @@ Runbooks relacionados:
    - `pool.waitingCount > 0` en `/health/details` confirma agotamiento.
    - Revisar leaks (`pool.end()` en SIGTERM), bajar `DB_POOL_MAX` o escalar tasks. No aumentar `max_connections` sin memoria disponible.
 4. **Failover / instancia caída**: si RDS no publica métricas y la app no conecta, tratar como SEV1. No ejecutar restore sobre la instancia original; seguir `docs/runbooks/restore.md` para crear una instancia scratch.
+5. **Logs exportados**: una query lenta o un error de PostgreSQL se busca en `/aws/rds/instance/erp-pipeline-{env}-postgres/postgresql` (el log group `upgrade` solo se usa en ventanas de mantenimiento):
+
+   ```sql
+   fields @timestamp, @message
+   | filter @message like /duration:/ or @message like /ERROR/
+   | sort @timestamp desc
+   | limit 50
+   ```
+
+   `log_min_duration_statement=1000` escribe ahí las queries de más de 1s; para un pico de CPU sin query clara, revisa `RDSOSMetrics` (Enhanced Monitoring) por proceso. Si los grupos no existen, la exportación no está activa o no hubo eventos. Detalle y retención en `docs/observability.md#rds-exports-y-enhanced-monitoring`.
 
 ## 7. SQS
 
@@ -146,9 +164,20 @@ Runbooks relacionados:
 **Alarma:** `waf-blocked-requests-high` (`BlockedRequests > 1000 / 5m`, `Rule=ALL`).
 
 1. Revisar sampled requests en la consola de WAF (Web ACL → Sampled requests) y el `terminatingRuleId`.
-2. Si es un ataque automatizado: confirmar que el ALB sigue sano y que el rate limit está haciendo su trabajo. No desactivar la Web ACL.
-3. Si es un **falso positivo** (clientes legítimos bloqueados): identificar la regla, crear una exclusión acotada (scope-down statement) y desplegarla con revisión. Nunca poner la regla en `count` de forma permanente sin ticket de seguimiento.
-4. Si el bloqueo es masivo y afecta disponibilidad, tratar como SEV2 y coordinar con seguridad.
+2. **Logs completos** (si `enable_waf=true`): el log group `aws-waf-logs-erp-pipeline-{env}` guarda una entrada por request con la regla que terminó la evaluación. Consulta desde Logs Insights:
+
+   ```sql
+   fields @timestamp, action, terminatingRuleId, httpRequest.clientIp, httpRequest.uri
+   | filter action = "BLOCK"
+   | sort @timestamp desc
+   | limit 50
+   ```
+
+   Para una IP concreta, añade `| filter httpRequest.clientIp = "203.0.113.10"`. Los headers `authorization` y `cookie` están redactados en origen; no los busques. Más consultas en `docs/observability.md#waf-logs-de-peticiones`.
+
+3. Si es un ataque automatizado: confirmar que el ALB sigue sano y que el rate limit está haciendo su trabajo. No desactivar la Web ACL.
+4. Si es un **falso positivo** (clientes legítimos bloqueados): identificar la regla, crear una exclusión acotada (scope-down statement) y desplegarla con revisión. Nunca poner la regla en `count` de forma permanente sin ticket de seguimiento.
+5. Si el bloqueo es masivo y afecta disponibilidad, tratar como SEV2 y coordinar con seguridad.
 
 ## 9. Budgets (FinOps)
 
