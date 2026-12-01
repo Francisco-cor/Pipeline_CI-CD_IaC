@@ -46,9 +46,38 @@ gh api --method PUT \
 ```
 
 `~DEFAULT_BRANCH` hace que el ruleset siga a la rama por defecto aunque cambie de
-nombre. El JSON de ejemplo no incluye `bypass_actors`: nadie saltea el ruleset,
-ni siquiera el owner. Si en el futuro se necesita un bypass de emergencia, se
-documenta acá y se audita.
+nombre.
+
+**Aplicarlo es un paso de operador con permiso admin**, no un efecto de mergear
+este repositorio: ningún workflow crea, actualiza ni borra rulesets. Hasta que un
+admin ejecute los comandos de arriba, `main` no está protegida y `CI required` no
+bloquea nada. Verificalo con `gh api repos/<owner>/<repo>/rulesets` y
+`gh api repos/<owner>/<repo>/rulesets/<id>`.
+
+### Bypass del release
+
+El JSON incluye un único `bypass_actor`:
+
+| Actor          | ID      | Tipo          | Modo     | Uso                                                                                                          |
+| -------------- | ------- | ------------- | -------- | ------------------------------------------------------------------------------------------------------------ |
+| GitHub Actions | `15368` | `Integration` | `always` | Permite a `@semantic-release/git` empujar `chore(release): ...` a `main` (`release.yml`, `.releaserc.json`). |
+
+Sin ese bypass, aplicar el ruleset (PR + linear history) rechaza el push del
+commit de release. El bypass:
+
+- **No** aplica a personas ni a equipos: solo a la integración de GitHub Actions.
+- Debe auditarse: revisar los runs de `release.yml` y los pushes a `main` que no
+  provengan de un PR. Cualquier otro workflow con `permissions: contents: write`
+  puede usar el mismo bypass, así que mantené ese permiso limitado a
+  `release.yml`.
+- Si no se quiere el bypass, mové semantic-release a un flujo de PR/tag (abrir un
+  PR de release o publicar solo el tag sin commit a `main`) y quitá
+  `@semantic-release/git` de `.releaserc.json` antes de aplicar el ruleset.
+
+`require_code_owner_review` sigue en `false` a propósito: `.github/CODEOWNERS` es
+una plantilla y GitHub ignora owners inexistentes, por lo que activarlo hoy
+bloquearía todos los PRs. Activalo cuando el equipo reemplace los placeholders
+(§5).
 
 ### Qué NO hace el ruleset
 
@@ -103,6 +132,9 @@ Reglas de review:
   `CHANGELOG.md`.
 - El tag apunta al commit que produjo la imagen; el pipeline imprime el
   `sha-<short>` correspondiente. No se re-taggea ECR en el release.
+- El commit de release (`CHANGELOG.md`, `package.json`, `package-lock.json`) se
+  empuja directo a `main` con el bypass de GitHub Actions del §1; sin ese bypass,
+  el ruleset lo rechaza. Auditá ese push como cualquier otro cambio en `main`.
 - Un hotfix se mergea a `main` con un `fix:` y sale como patch; no se crean
   ramas de release.
 - Los tags no se borran ni se mueven. Si un release está mal, se publica uno
