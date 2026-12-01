@@ -99,11 +99,13 @@ bash scripts/smoke.sh https://staging.example.com
 SMOKE_RETRIES=10 bash scripts/smoke.sh "$PROD_URL"
 ```
 
-El canary usa solo endpoints públicos de health (los reads requieren JWT) y se
-saltea mientras `CANARY_URL` no esté configurada. El chequeo externo periódico
-vive en `.github/workflows/canary.yml`: cada 30
-minutos hace `curl` a `vars.CANARY_URL` (`/health` + lecturas) y falla si
-`CANARY_URL` está vacía. Es barato y no reemplaza CloudWatch Synthetics.
+El canary usa solo endpoints públicos de health (los reads requieren JWT). El
+chequeo externo periódico vive en `.github/workflows/canary.yml`: cada 30
+minutos hace `curl` a `vars.CANARY_URL` (`/health` + lecturas). Sin
+`CANARY_URL`, el run programado skipea la sonda y deja el motivo en el summary
+(verde, sin falsos rojos cada 30 minutos); un `workflow_dispatch` manual falla
+a propósito para que una sonda manual nunca dé cobertura falsa. Es barato y no
+reemplaza CloudWatch Synthetics.
 
 ## Deploy via CI/CD (recomendado)
 

@@ -9,8 +9,14 @@
 #
 # Requires the repository variable CANARY_URL (base URL, no trailing slash
 # needed; the job has no `environment:`, so environment-scoped variables are
-# not visible). Until the variable exists the job is skipped: a 48-times-a-day
-# red run would be pure noise. Set CANARY_URL to enable the probe.
+# not visible). Without it:
+#   - workflow_dispatch fails at "Require CANARY_URL": a manual probe that
+#     checks nothing must not report success.
+#   - schedule records a "skipped" summary and exits 0: 48 red runs a day for
+#     a missing optional probe would be pure noise. Set CANARY_URL to enable it.
+#
+# The job itself always runs so the scheduled skip is visible as a summary
+# instead of a silently skipped job that looks green.
 
 name: canary
 
@@ -32,23 +38,41 @@ concurrency:
 jobs:
   canary:
     name: External canary
-    if: vars.CANARY_URL != ''
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Require CANARY_URL
+        id: config
         env:
           CANARY_URL: ${{ vars.CANARY_URL }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
-          if [ -z "${CANARY_URL}" ]; then
-            echo "## Canary failed" >> "$GITHUB_STEP_SUMMARY"
-            echo "" >> "$GITHUB_STEP_SUMMARY"
-            echo "vars.CANARY_URL is not set. Configure it in Settings → Secrets and variables → Actions → Variables." >> "$GITHUB_STEP_SUMMARY"
+          if [ -n "${CANARY_URL}" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [ "${EVENT_NAME}" = "workflow_dispatch" ]; then
+            {
+              echo "## Canary failed"
+              echo ""
+              echo "vars.CANARY_URL is not set. Configure it in Settings → Secrets and variables → Actions → Variables."
+            } >> "$GITHUB_STEP_SUMMARY"
             echo "ERROR: vars.CANARY_URL is empty — refusing to run a canary that checks nothing." >&2
             exit 1
           fi
 
+          echo "enabled=false" >> "$GITHUB_OUTPUT"
+          {
+            echo "## Canary skipped"
+            echo ""
+            echo "vars.CANARY_URL is not set; the scheduled probe did not run."
+            echo "Configure it in Settings → Secrets and variables → Actions → Variables to enable it."
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "vars.CANARY_URL is not set; skipping the scheduled probe."
+
       - name: Probe public endpoints
+        if: steps.config.outputs.enabled == 'true'
         env:
           CANARY_URL: ${{ vars.CANARY_URL }}
         run: |
