@@ -215,24 +215,17 @@ router.post(
       client = await pool.connect();
       await client.query('BEGIN');
 
-      // The order row exists before its items (orden_items.orden_id is NOT
-      // NULL). The total starts at 0 and is set once every subtotal is known;
-      // the BEFORE UPDATE trigger then verifies it against the inserted items.
-      const first = items[0];
-      const pending = await client.query(
-        `INSERT INTO ordenes (producto_id, cantidad, total, estado)
-         VALUES ($1, $2, 0, 'pendiente')
-         RETURNING *`,
-        [first.producto_id, first.cantidad]
-      );
-      const orden = pending.rows[0];
-
+      // Lock and validate every product before the order row exists. Locks are
+      // taken in producto_id order (normalizeOrderItems sorts) so concurrent
+      // multi-line orders cannot deadlock. Inserting the order first would take
+      // a KEY SHARE lock on items[0] through the ordenes.producto_id FK, and
+      // KEY SHARE is incompatible with FOR UPDATE: two concurrent orders for
+      // the same SKU would then wait on each other (40P01). With the product
+      // locked first, the later FK check and the stock trigger reuse our lock.
       const lines = [];
       let total = 0;
 
       for (const item of items) {
-        // Locks are taken in producto_id order (normalizeOrderItems sorts) so
-        // concurrent multi-line orders cannot deadlock.
         // eslint-disable-next-line no-await-in-loop
         const productResult = await client.query(
           'SELECT id, precio, stock FROM productos WHERE id = $1 FOR UPDATE',
@@ -258,6 +251,23 @@ router.post(
           throw new AppError(400, 'VALIDATION_ERROR', 'order total exceeds the supported range');
         }
 
+        lines.push({ item, precioUnitario, subtotal });
+      }
+
+      // The order row exists before its items (orden_items.orden_id is NOT
+      // NULL). The total starts at 0 and is set once every subtotal is known;
+      // the BEFORE UPDATE trigger then verifies it against the inserted items.
+      const first = items[0];
+      const pending = await client.query(
+        `INSERT INTO ordenes (producto_id, cantidad, total, estado)
+         VALUES ($1, $2, 0, 'pendiente')
+         RETURNING *`,
+        [first.producto_id, first.cantidad]
+      );
+      const orden = pending.rows[0];
+
+      const insertedLines = [];
+      for (const { item, precioUnitario, subtotal } of lines) {
         // The 005/016 trigger updates productos.stock from this ledger entry.
         // This is the single place where an order reserves stock.
         // eslint-disable-next-line no-await-in-loop
@@ -276,7 +286,7 @@ router.post(
            RETURNING *`,
           [orden.id, item.producto_id, item.cantidad, precioUnitario, subtotal]
         );
-        lines.push(inserted.rows[0]);
+        insertedLines.push(inserted.rows[0]);
 
         // eslint-disable-next-line no-await-in-loop
         await enqueueStockActualizado(client, movement.rows[0]);
@@ -286,7 +296,7 @@ router.post(
         `UPDATE ordenes SET total = $1, estado = 'procesada' WHERE id = $2 RETURNING *`,
         [total, orden.id]
       );
-      const data = { ...finalized.rows[0], items: lines };
+      const data = { ...finalized.rows[0], items: insertedLines };
 
       await enqueueOrdenCreada(client, data);
       await client.query('COMMIT');
