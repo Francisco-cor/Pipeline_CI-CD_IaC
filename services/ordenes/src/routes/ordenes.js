@@ -200,16 +200,16 @@ router.post(
       // Fast existence check (HTTP with circuit breaker, or DB fallback). The
       // transaction below re-reads and locks each row, so this is not
       // authoritative; it gives a clean 404 before opening the transaction.
-      for (const item of items) {
-        // eslint-disable-next-line no-await-in-loop
-        const exists = await verifyProductoExists(
-          item.producto_id,
-          req.id,
-          req.headers.authorization
-        );
-        if (!exists) {
-          throw new AppError(404, 'NOT_FOUND', `producto ${item.producto_id} not found`);
-        }
+      // Run the checks concurrently: the request is capped at MAX_ORDER_ITEMS
+      // and each fetch has its own 2 s AbortController, so the worst case is
+      // one bounded round-trip instead of up to 50 sequential ones. A missing
+      // product is reported in item order, matching the old sequential check.
+      const exists = await Promise.all(
+        items.map(item => verifyProductoExists(item.producto_id, req.id, req.headers.authorization))
+      );
+      const missing = exists.indexOf(false);
+      if (missing !== -1) {
+        throw new AppError(404, 'NOT_FOUND', `producto ${items[missing].producto_id} not found`);
       }
 
       client = await pool.connect();

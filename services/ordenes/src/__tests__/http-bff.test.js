@@ -23,7 +23,10 @@ beforeAll(async () => {
   ordenId = ordenResult.rows[0].id;
 });
 
+const realFetch = global.fetch;
+
 afterEach(() => {
+  global.fetch = realFetch;
   jest.restoreAllMocks();
 });
 
@@ -52,6 +55,45 @@ describe('HTTP product integration and BFF fallback', () => {
         headers: { Accept: 'application/json', 'X-Request-Id': 'http-test' },
       })
     );
+  });
+
+  it('verifies every product concurrently before opening the transaction', async () => {
+    const productos = [];
+    for (let index = 0; index < 5; index += 1) {
+      // eslint-disable-next-line no-await-in-loop
+      const seeded = await seedProducto(
+        pool,
+        productoFactory({
+          nombre: `http-conc-${Date.now()}-${index}-${Math.random().toString(36).slice(2, 8)}`,
+          stock: 1000,
+        })
+      );
+      productos.push(seeded.id);
+    }
+
+    let inFlight = 0;
+    let maxInFlight = 0;
+    global.fetch = jest.fn(async url => {
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await new Promise(resolve => setTimeout(resolve, 50));
+      inFlight -= 1;
+      return {
+        status: 200,
+        ok: true,
+        json: async () => ({ data: { id: Number(String(url).split('/').pop()) } }),
+      };
+    });
+
+    const res = await request(app)
+      .post('/ordenes')
+      .send({ items: productos.map(producto_id => ({ producto_id, cantidad: 1 })) });
+
+    expect(res.status).toBe(201);
+    expect(global.fetch).toHaveBeenCalledTimes(productos.length);
+    // Sequential verification (the old loop) never exceeds one in-flight call.
+    expect(maxInFlight).toBeGreaterThan(1);
+    expect(inFlight).toBe(0);
   });
 
   it('maps an HTTP 404 product response to an order 404', async () => {
