@@ -34,7 +34,7 @@ help:
 	@echo "  make tf-plan-dev    - terraform plan -var-file=environments/dev.tfvars (Fase 7.1)"
 	@echo "  make tf-plan-prod   - terraform plan -var-file=environments/prod.tfvars (Fase 7.1)"
 	@echo "  make sec-scan       - gitleaks detect + trivy fs (Fase 6.3)"
-	@echo "  make nuke           - down -v --remove-orphans (borra pgdata)"
+	@echo "  make nuke           - down -v --remove-orphans (borra pgdata del proyecto)"
 	@echo "  make verify         - lint + format-check + migration lint + compose + tf fmt/validate (Fase 7)"
 	@echo "  make verify-full    - verify + docs-links + tests + ledger + data-model con postgres real"
 	@echo ""
@@ -79,9 +79,10 @@ logs:
 ps:
 	docker compose ps
 
+# down -v only removes this compose project's volumes; a global
+# `docker volume prune` would delete other projects' data too.
 nuke:
 	docker compose down -v --remove-orphans
-	docker volume prune -f
 
 # ---------------------------------------------------------------------------
 # Calidad
