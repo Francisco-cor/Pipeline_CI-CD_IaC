@@ -33,7 +33,7 @@ help:
 	@echo "  make tf-checkov     - checkov -d terraform --quiet (Fase 6.4)"
 	@echo "  make tf-plan-dev    - terraform plan -var-file=environments/dev.tfvars (Fase 7.1)"
 	@echo "  make tf-plan-prod   - terraform plan -var-file=environments/prod.tfvars (Fase 7.1)"
-	@echo "  make sec-scan       - gitleaks detect + trivy fs (Fase 6.3)"
+	@echo "  make sec-scan       - gitleaks + trivy fs (bloqueante; SEC_SCAN_SOFT=1 solo informa)"
 	@echo "  make nuke           - down -v --remove-orphans (borra pgdata del proyecto)"
 	@echo "  make verify         - lint + format-check + migration lint + compose + tf fmt/validate (Fase 7)"
 	@echo "  make verify-full    - verify + docs-links + tests + ledger + data-model con postgres real"
@@ -159,9 +159,18 @@ tf-plan-prod:
 # ---------------------------------------------------------------------------
 # Sec (Fase 6.3)
 # ---------------------------------------------------------------------------
+# Bloqueante como el gate de CI. SEC_SCAN_SOFT=1 conserva el modo informativo
+# histórico (reporta hallazgos, pero no falla el target).
 sec-scan:
-	gitleaks detect --source . --verbose || true
-	trivy fs --severity HIGH,CRITICAL --ignore-unfixed .
+	@set -e; \
+	if [ "$${SEC_SCAN_SOFT:-0}" = "1" ]; then \
+		echo "sec-scan: soft mode (SEC_SCAN_SOFT=1) — findings do not fail the target"; \
+		gitleaks detect --source . --verbose || true; \
+		trivy fs --severity HIGH,CRITICAL --ignore-unfixed . || true; \
+	else \
+		gitleaks detect --source . --verbose; \
+		trivy fs --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 .; \
+	fi
 
 # ---------------------------------------------------------------------------
 # Verify (lo que debe estar verde antes de push) — Fase 7
