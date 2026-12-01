@@ -318,6 +318,63 @@ describe('Ordenes API — resource, BFF and diagnostics', () => {
   });
 });
 
+describe('Ordenes API — concurrent orders on the same product', () => {
+  it('accepts every concurrent order or rejects it with 409, never 500/40P01', async () => {
+    const INITIAL_STOCK = 50;
+    const CANTIDAD = 2;
+    const REQUESTS = 6;
+    const producto = await seedProducto(
+      pool,
+      productoFactory({
+        nombre: `conc-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        precio: PRECIO,
+        stock: INITIAL_STOCK,
+      })
+    );
+    const runId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
+    const responses = await Promise.all(
+      Array.from({ length: REQUESTS }, (_unused, index) =>
+        request(app)
+          .post('/ordenes')
+          // Distinct keys: each request must reserve stock for real instead of
+          // replaying a sibling's response.
+          .set('Idempotency-Key', `conc-order-${runId}-${index}`)
+          .send({ producto_id: producto.id, cantidad: CANTIDAD })
+      )
+    );
+
+    for (const res of responses) {
+      expect([201, 409]).toContain(res.status);
+      if (res.status === 409) {
+        expect(res.body.error.code).toBe('STOCK_CONFLICT');
+      }
+      expect(res.body.error?.code).not.toBe('40P01');
+    }
+    expect(responses.some(res => res.status === 201)).toBe(true);
+
+    const accepted = responses.filter(res => res.status === 201);
+    const { rows: ordenRows } = await pool.query(
+      'SELECT COUNT(*)::int AS n FROM ordenes WHERE producto_id = $1',
+      [producto.id]
+    );
+    expect(ordenRows[0].n).toBe(accepted.length);
+
+    const { rows: movementRows } = await pool.query(
+      `SELECT COALESCE(SUM(cantidad), 0)::int AS salidas
+         FROM movimientos_stock
+        WHERE producto_id = $1 AND tipo = 'salida'`,
+      [producto.id]
+    );
+    expect(movementRows[0].salidas).toBe(accepted.length * CANTIDAD);
+
+    const { rows: stockRows } = await pool.query('SELECT stock FROM productos WHERE id = $1', [
+      producto.id,
+    ]);
+    expect(stockRows[0].stock).toBe(INITIAL_STOCK - movementRows[0].salidas);
+  });
+});
+
 describe('Ordenes API — line items and price snapshots', () => {
   async function createProducto(precio, stock) {
     const producto = await seedProducto(
