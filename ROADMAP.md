@@ -5,9 +5,13 @@ issues, security reports and real deployment needs.
 
 ## Near term
 
-- Add retention/partitioning for `audit_log`, `outbox_events` and
-  `inbox_events`, with an archival path (export before delete).
 - Publish a reusable validation-only workflow for downstream forks.
+
+Retention/archival for `audit_log`, `outbox_events` and `inbox_events` shipped
+as a batched, dry-run-by-default job
+([runbook](docs/runbooks/retention.md), [ADR-009](docs/adr/ADR-009-retention.md)).
+Partitioning those tables remains deferred until volume makes batched deletes
+or VACUUM impractical.
 
 ## Production readiness
 

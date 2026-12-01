@@ -178,6 +178,20 @@ erDiagram
   the handler commits, making redeliveries harmless; `processed_at` and
   `last_error` capture the outcome. It stores no payload; add one if you need
   replay evidence.
+- Retention (`019`, `scripts/retention.js`): published outbox rows are removed
+  after `RETENTION_OUTBOX_DAYS` (7), dead rows after
+  `RETENTION_OUTBOX_DEAD_DAYS` (30) and inbox rows after
+  `RETENTION_INBOX_DAYS` (30). A dead row follows the dead window even if
+  `published_at` is also set, so the classes never overlap. Unpublished,
+  non-dead outbox rows are skipped unless the operator opts in with
+  `--include-pending`; with SQS disabled they are the only copy of the event.
+  The job archives NDJSON before deleting when `--archive-dir` is given; see
+  [the retention runbook](runbooks/retention.md) and
+  [ADR-009](adr/ADR-009-retention.md).
+- Indexes: `idx_outbox_dead` (`015`) and `idx_outbox_pending` (`008`) serve the
+  relay/terminal checks; `019` adds `idx_outbox_published_at` (partial,
+  published only), `idx_outbox_pending_created_at` (partial, live backlog) and
+  `idx_inbox_received_at` for age-based cleanup.
 
 ### idempotency_keys (`009`, `014`)
 
@@ -196,7 +210,10 @@ erDiagram
 - `actor_sub`, `actor_role`, `tenant_id`, `action`, `resource`, `resource_id`,
   `status`, `request_id`, `metadata JSONB`, `occurred_at`.
 - Written best-effort on `res.finish` for mutating methods. It is **not**
-  append-only at the database level and has no retention yet; see the roadmap.
+  append-only at the database level. Rows older than `RETENTION_AUDIT_DAYS`
+  (90 by default) are removed by `scripts/retention.js` after an optional
+  NDJSON archive; see [the retention runbook](runbooks/retention.md) and
+  [ADR-009](adr/ADR-009-retention.md).
 
 ## Triggers
 
@@ -273,6 +290,7 @@ HAVING p.stock <> COALESCE(SUM(CASE WHEN m.tipo = 'entrada' THEN m.cantidad ELSE
 | `016_stock_trigger_per_table.sql`       | Stock triggers scoped by table for multi-schema databases          |
 | `017_updated_at_triggers_per_table.sql` | `updated_at` triggers scoped by table                              |
 | `018_order_items.sql`                   | Line items, unit-price snapshots, enforced totals                  |
+| `019_retention_indexes.sql`             | Indexes for age-based audit/outbox/inbox cleanup                   |
 
 `migrations/run.js` is the only supported runner. It sets a connect timeout,
 retries connection and advisory lock acquisition, pins `search_path`, applies
@@ -293,7 +311,10 @@ instead of assigning `productos.stock` directly.
 - No `tenant_id` columns or row-level security. A tenant-scoped JWT currently
   sees every row; multi-tenancy is future work.
 - No order line items or unit-price snapshot; one product per order.
-- `audit_log`, `outbox_events` and `inbox_events` have no retention/partitioning.
+- Retention is application-driven (`scripts/retention.js`); `audit_log`,
+  `outbox_events` and `inbox_events` are not partitioned. Partition by month
+  only if volume makes batched deletes or VACUUM impractical
+  ([ADR-009](adr/ADR-009-retention.md)).
 - All containers share the RDS master credential; a runtime role with narrower
   grants (and an append-only audit table) is future work.
 

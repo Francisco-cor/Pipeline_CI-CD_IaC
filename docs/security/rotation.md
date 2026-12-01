@@ -180,9 +180,13 @@ process, not by the database.
   `SET LOCAL app.tenant_id` and a superseding ADR.
 - **Automatic secret rotation:** DB/Redis/JWT rotation is manual (taint + apply).
   Planned path is Secrets Manager rotation Lambdas or an external operator.
-- **Audit retention/immutability:** `audit_log` currently lives in the primary
-  database with no retention job or WORM export. Recommended: monthly export to
-  S3 Object Lock + a retention policy.
+- **Audit retention/immutability:** `audit_log` is append-only from the app's
+  perspective but not WORM in the database. `scripts/retention.js` deletes rows
+  older than `RETENTION_AUDIT_DAYS` (90 by default) after an optional NDJSON
+  archive; see [`docs/runbooks/retention.md`](../runbooks/retention.md) and
+  [ADR-009](../adr/ADR-009-retention.md). For regulatory evidence, export to S3
+  Object Lock (or another immutable store) before the window expires: the local
+  archive is not tamper-evident.
 - **Diagnostics network allowlist:** prod returns 404 at NGINX. If internal
   scraping is needed later, add a private listener or CIDR allowlist instead of
   re-enabling public routes.

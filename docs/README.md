@@ -19,6 +19,7 @@ policies are maintained in English.
 - [Restore drill](runbooks/restore.md)
 - [Drift](runbooks/drift.md)
 - [Alerts](runbooks/alert.md)
+- [Retention](runbooks/retention.md)
 - [Bootstrap](runbooks/bootstrap.md)
 - [Secret rotation](security/rotation.md)
 
