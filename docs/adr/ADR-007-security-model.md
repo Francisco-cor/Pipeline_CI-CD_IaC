@@ -34,6 +34,10 @@ threat model quedaba implícito en el código.
 - `AUTH_ENABLED` es `true` en prod y `false` en dev/test. En prod, un servicio
   sin clave de verificación **no arranca** (`assertAuthConfig`); no se degrada a
   "sin auth".
+- Todo JWT verificado debe incluir `exp`; sin esa claim se rechaza con 401
+  `INVALID_TOKEN` (`JWT_REQUIRE_EXP`, `true` por defecto). El escape
+  `JWT_REQUIRE_EXP=false` existe sólo para migrar emisores legacy y debe
+  retirarse cuando todos emitan expiración.
 - `tenant_id` viaja en el JWT y se propaga al audit log. **No hay RLS por
   tenant**: la decisión es single-tenancy por despliegue
   ([ADR-008](ADR-008-single-tenancy.md)); el gap de multi-tenancy queda

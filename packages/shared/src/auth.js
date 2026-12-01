@@ -67,23 +67,33 @@ function normalizeAuth(payload) {
 }
 
 function verifyToken(token, env = process.env) {
-  const { secret, publicKey, issuer, audience } = authConfig(env);
+  const { secret, publicKey, issuer, audience, requireExp } = authConfig(env);
   const options = {
     algorithms: publicKey ? ['RS256'] : ['HS256'],
     ...(issuer ? { issuer } : {}),
     ...(audience ? { audience } : {}),
   };
+  let payload;
   try {
     if (publicKey) {
-      return jwt.verify(token, publicKey, options);
+      payload = jwt.verify(token, publicKey, options);
+    } else {
+      payload = jwt.verify(token, secret, options);
     }
-    return jwt.verify(token, secret, options);
   } catch (err) {
     if (err && err.name === 'TokenExpiredError') {
       throw authError('TOKEN_EXPIRED', 'token has expired');
     }
     throw authError('INVALID_TOKEN', 'token signature or claims are invalid');
   }
+
+  // A token without `exp` would be valid forever. Keep the check after
+  // jsonwebtoken verification so real expired/forged tokens keep their
+  // existing error codes.
+  if (requireExp && (payload.exp === undefined || payload.exp === null)) {
+    throw authError('INVALID_TOKEN', 'token is missing an expiry claim');
+  }
+  return payload;
 }
 
 function authenticate(req, _res, next) {

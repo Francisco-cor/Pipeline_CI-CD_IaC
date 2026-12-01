@@ -40,6 +40,9 @@ function authConfig(env = process.env) {
     publicKey: env.JWT_PUBLIC_KEY ? String(env.JWT_PUBLIC_KEY).replace(/\\n/g, '\n') : '',
     issuer: String(env.JWT_ISSUER || '').trim(),
     audience: String(env.JWT_AUDIENCE || '').trim(),
+    // Reject tokens without `exp`. False is a documented migration escape
+    // hatch for legacy issuers; keep it on everywhere else.
+    requireExp: parseBoolean(env.JWT_REQUIRE_EXP, true),
   };
 }
 

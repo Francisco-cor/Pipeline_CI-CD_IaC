@@ -84,6 +84,7 @@ describe('JWT authentication', () => {
     process.env.AUTH_ENABLED = 'true';
     process.env.JWT_SECRET = SECRET;
     delete process.env.JWT_PUBLIC_KEY;
+    delete process.env.JWT_REQUIRE_EXP;
   });
 
   afterAll(() => {
@@ -114,8 +115,28 @@ describe('JWT authentication', () => {
     expect(res.body.error.code).toBe('TOKEN_EXPIRED');
   });
 
+  it('rejects a token without an expiry claim', async () => {
+    const noExp = jwt.sign({ sub: 'u', role: 'reader' }, SECRET);
+    const res = await request(buildApp()).get('/secure').set('Authorization', `Bearer ${noExp}`);
+    expect(res.status).toBe(401);
+    expect(res.body.error.code).toBe('INVALID_TOKEN');
+    expect(res.body.error.message).toMatch(/expiry claim/);
+  });
+
+  it('accepts a token without exp only when JWT_REQUIRE_EXP=false', async () => {
+    process.env.JWT_REQUIRE_EXP = 'false';
+    try {
+      const noExp = jwt.sign({ sub: 'legacy-user', role: 'reader' }, SECRET);
+      const res = await request(buildApp()).get('/secure').set('Authorization', `Bearer ${noExp}`);
+      expect(res.status).toBe(200);
+      expect(res.body.auth.sub).toBe('legacy-user');
+    } finally {
+      delete process.env.JWT_REQUIRE_EXP;
+    }
+  });
+
   it('rejects a token signed with a different secret', async () => {
-    const forged = jwt.sign({ sub: 'u', role: 'admin' }, 'other-secret');
+    const forged = jwt.sign({ sub: 'u', role: 'admin' }, 'other-secret', { expiresIn: '1h' });
     const res = await request(buildApp()).get('/secure').set('Authorization', `Bearer ${forged}`);
     expect(res.status).toBe(401);
     expect(res.body.error.code).toBe('INVALID_TOKEN');
