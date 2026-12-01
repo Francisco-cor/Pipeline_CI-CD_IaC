@@ -110,6 +110,33 @@ fields @timestamp, service, ms, status, requestId, path
 
 ---
 
+## RDS — logs exportados y Enhanced Monitoring
+
+El módulo `terraform/modules/database` exporta dos logs de PostgreSQL a CloudWatch y activa Enhanced Monitoring por defecto:
+
+| Export       | Log group                                                  | Contenido                                                                      |
+| ------------ | ---------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `postgresql` | `/aws/rds/instance/erp-pipeline-{env}-postgres/postgresql` | Errores, conexiones y queries de más de 1s (`log_min_duration_statement=1000`) |
+| `upgrade`    | `/aws/rds/instance/erp-pipeline-{env}-postgres/upgrade`    | Eventos de actualización de motor y extensiones                                |
+
+**Retención.** RDS crea los log groups en el primer evento, no Terraform, y sin política de retención no expiran. Fíjala tras el primer `apply`:
+
+```bash
+for lg in postgresql upgrade; do
+  aws logs put-retention-policy \
+    --log-group-name "/aws/rds/instance/erp-pipeline-{env}-postgres/$lg" \
+    --retention-in-days 30
+done
+```
+
+La retención recomendada es 30 días en dev/staging y 90 en prod, alineada con el log group de ECS. Si más adelante se añade un recurso `aws_cloudwatch_log_group` al módulo, hay que importar primero cada grupo existente: crearlo sin importar falla con `ResourceAlreadyExistsException`.
+
+**Enhanced Monitoring.** Con `enable_enhanced_monitoring = true` (default) y `monitoring_interval = 60`, RDS asume el rol `erp-pipeline-{env}-rds-monitoring` (política gestionada `AmazonRDSEnhancedMonitoringRole`) y publica CPU, memoria, disco y red en el log group `RDSOSMetrics`. Valores válidos del intervalo: 0, 1, 5, 10, 15, 30 y 60 segundos; `0` o `enable_enhanced_monitoring = false` desactivan el stream. 60s es el default y el que menos datos genera; 1s solo se justifica durante una investigación puntual. `RDSOSMetrics` tampoco trae retención por defecto: fíjala con `aws logs put-retention-policy --log-group-name RDSOSMetrics --retention-in-days 30`.
+
+**Coste.** RDS no cobra Enhanced Monitoring ni la exportación de logs; se paga la ingesta (~$0.50/GB) y el almacenamiento (~$0.03/GB-mes) de CloudWatch Logs. En dev el volumen es de céntimos; el riesgo real es dejar los grupos sin retención.
+
+---
+
 ## Métricas — prom-client + EMF
 
 **Endpoints:**

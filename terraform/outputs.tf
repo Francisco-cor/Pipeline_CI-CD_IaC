@@ -36,6 +36,11 @@ output "rds_instance_arn" {
   value       = module.database.rds_arn
 }
 
+output "rds_log_group_names" {
+  description = "CloudWatch Logs groups RDS creates for the exported postgresql and upgrade logs."
+  value       = module.database.rds_log_group_names
+}
+
 output "ecs_cluster_name" {
   description = "Name of the ECS cluster. Used by CI/CD to trigger rolling deployments (aws ecs update-service)."
   value       = module.compute.ecs_cluster_name

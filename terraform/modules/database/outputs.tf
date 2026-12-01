@@ -42,3 +42,16 @@ output "rds_resource_id" {
   description = "Immutable RDS resource ID (dbi-...). Stable across identifier changes and useful when correlating AWS APIs."
   value       = aws_db_instance.postgres.resource_id
 }
+
+output "rds_log_group_names" {
+  description = "CloudWatch Logs groups RDS creates for the exported postgresql and upgrade logs. Terraform does not manage these groups or their retention."
+  value = {
+    postgresql = "/aws/rds/instance/${aws_db_instance.postgres.identifier}/postgresql"
+    upgrade    = "/aws/rds/instance/${aws_db_instance.postgres.identifier}/upgrade"
+  }
+}
+
+output "enhanced_monitoring_role_arn" {
+  description = "ARN of the IAM role RDS assumes for Enhanced Monitoring, or null when the feature is disabled."
+  value       = var.enable_enhanced_monitoring ? aws_iam_role.enhanced_monitoring[0].arn : null
+}

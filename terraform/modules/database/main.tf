@@ -5,6 +5,7 @@
 #   1. random_password     — secure RDS master password (never in tfvars)
 #   2. aws_db_subnet_group — RDS subnet group spanning both selected subnets
 #   3. aws_db_instance     — RDS PostgreSQL 15.4 (db.t3.micro, free tier)
+#   4. IAM role + attachment for RDS Enhanced Monitoring (optional, on by default)
 #
 # Cost decisions:
 #   - multi_az = false          → avoids standby instance cost (~$15/month extra)
@@ -84,6 +85,44 @@ resource "aws_db_parameter_group" "postgres" {
   }
 }
 
+# -----------------------------------------------------------------------------
+# Enhanced Monitoring IAM role
+#
+# RDS assumes this role to publish OS-level metrics (CPU, memory, disk, network)
+# to the RDSOSMetrics log group. The role only exists when enhanced monitoring
+# is enabled; disabling the feature removes the role and stops the stream.
+# -----------------------------------------------------------------------------
+resource "aws_iam_role" "enhanced_monitoring" {
+  count = var.enable_enhanced_monitoring ? 1 : 0
+
+  name        = "${var.project_name}-${var.environment}-rds-monitoring"
+  description = "Allows RDS Enhanced Monitoring to publish OS metrics for ${var.project_name} ${var.environment}."
+
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Principal = {
+          Service = "monitoring.rds.amazonaws.com"
+        }
+        Action = "sts:AssumeRole"
+      }
+    ]
+  })
+
+  tags = {
+    Name = "${var.project_name}-${var.environment}-rds-monitoring"
+  }
+}
+
+resource "aws_iam_role_policy_attachment" "enhanced_monitoring" {
+  count = var.enable_enhanced_monitoring ? 1 : 0
+
+  role       = aws_iam_role.enhanced_monitoring[0].name
+  policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonRDSEnhancedMonitoringRole"
+}
+
 resource "aws_db_instance" "postgres" {
   identifier = "${var.project_name}-${var.environment}-postgres"
 
@@ -91,6 +130,11 @@ resource "aws_db_instance" "postgres" {
   engine               = "postgres"
   engine_version       = "15"
   parameter_group_name = aws_db_parameter_group.postgres.name
+
+  # Export slow queries/errors (postgresql) and engine upgrade events to
+  # CloudWatch Logs. RDS creates the log groups on the first event; their
+  # retention is managed out of band (docs/observability.md).
+  enabled_cloudwatch_logs_exports = ["postgresql", "upgrade"]
 
   # Instance sizing — db.t3.micro is covered by AWS Free Tier
   instance_class    = "db.t3.micro"
@@ -130,6 +174,14 @@ resource "aws_db_instance" "postgres" {
   performance_insights_enabled          = true
   performance_insights_retention_period = var.performance_insights_retention_days
   performance_insights_kms_key_id       = var.performance_insights_kms_key_id
+
+  # Enhanced Monitoring: 60s by default. 0 disables the metric stream.
+  monitoring_interval = var.enable_enhanced_monitoring ? var.monitoring_interval : 0
+  monitoring_role_arn = var.enable_enhanced_monitoring ? aws_iam_role.enhanced_monitoring[0].arn : null
+
+  # The instance must not try to assume the role before the managed policy is
+  # attached; without this the first apply can fail with "Unable to assume role".
+  depends_on = [aws_iam_role_policy_attachment.enhanced_monitoring]
 
   tags = {
     Name = "${var.project_name}-${var.environment}-postgres"

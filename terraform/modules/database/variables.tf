@@ -50,3 +50,20 @@ variable "performance_insights_kms_key_id" {
   default     = null
   nullable    = true
 }
+
+variable "enable_enhanced_monitoring" {
+  description = "Publish RDS OS metrics (CPU, memory, disk, network) to CloudWatch every monitoring_interval seconds. Creates the IAM role RDS assumes; no extra RDS charge, only CloudWatch Logs storage."
+  type        = bool
+  default     = true
+}
+
+variable "monitoring_interval" {
+  description = "Enhanced Monitoring interval in seconds: 0 (disabled), 1, 5, 10, 15, 30 or 60. Ignored when enable_enhanced_monitoring = false."
+  type        = number
+  default     = 60
+
+  validation {
+    condition     = contains([0, 1, 5, 10, 15, 30, 60], var.monitoring_interval)
+    error_message = "monitoring_interval must be one of 0, 1, 5, 10, 15, 30 or 60 seconds."
+  }
+}
