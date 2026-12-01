@@ -125,26 +125,27 @@ Trivy, Checkov and TFLint.
 The most useful variables are documented in [`.env.example`](.env.example) and
 [`docs/local-dev.md`](docs/local-dev.md). Highlights:
 
-| Variable                        | Purpose                                     | Default                    |
-| ------------------------------- | ------------------------------------------- | -------------------------- |
-| `DATABASE_URL`                  | PostgreSQL connection string                | compose postgres           |
-| `DB_SSL_MODE`                   | `disable`, `require`, `verify-full`         | derived from environment   |
-| `DB_POOL_MAX`                   | pg pool per service                         | `3` unchanged, `5` compose |
-| `AUTH_ENABLED`                  | JWT authentication                          | `false` local, `true` prod |
-| `JWT_SECRET` / `JWT_PUBLIC_KEY` | HS256 secret or RS256 public key            | —                          |
-| `JWT_ISSUER` / `JWT_AUDIENCE`   | optional claim enforcement                  | empty                      |
-| `CORS_ORIGIN`                   | comma-separated allowlist                   | fail closed in prod        |
-| `REDIS_URL`                     | cache; `rediss://` with AUTH in AWS         | memory fallback            |
-| `SQS_QUEUE_URL`                 | outbox relay / consumer                     | disabled                   |
-| `ENABLE_DIAGNOSTICS`            | `/metrics`, `/health/details`, `/_circuit`  | `false` prod               |
-| `OUTBOX_MAX_ATTEMPTS`           | terminal failure budget                     | `10`                       |
-| `IDEMPOTENCY_TTL_HOURS`         | idempotency retention                       | `24`                       |
-| `RETENTION_AUDIT_DAYS`          | `audit_log` retention window                | `90`                       |
-| `RETENTION_OUTBOX_DAYS`         | published outbox retention                  | `7`                        |
-| `RETENTION_OUTBOX_DEAD_DAYS`    | dead outbox retention                       | `30`                       |
-| `RETENTION_OUTBOX_PENDING_DAYS` | pending outbox window (`--include-pending`) | `30`                       |
-| `RETENTION_INBOX_DAYS`          | `inbox_events` retention                    | `30`                       |
-| `TRUST_PROXY`                   | proxy hops or CIDR range                    | `1`                        |
+| Variable                        | Purpose                                     | Default                      |
+| ------------------------------- | ------------------------------------------- | ---------------------------- |
+| `DATABASE_URL`                  | PostgreSQL connection string                | compose postgres             |
+| `DB_SSL_MODE`                   | `disable`, `require`, `verify-full`         | derived from environment     |
+| `DB_POOL_MAX`                   | pg pool per service                         | `3` default, `5` compose/ECS |
+| `AUTH_ENABLED`                  | JWT authentication                          | `false` local, `true` prod   |
+| `JWT_SECRET` / `JWT_PUBLIC_KEY` | HS256 secret or RS256 public key            | —                            |
+| `JWT_ISSUER` / `JWT_AUDIENCE`   | optional claim enforcement                  | empty                        |
+| `JWT_REQUIRE_EXP`               | reject JWTs without an `exp` claim          | `true`                       |
+| `CORS_ORIGIN`                   | comma-separated allowlist                   | fail closed in prod          |
+| `REDIS_URL`                     | cache; `rediss://` with AUTH in AWS         | memory fallback              |
+| `SQS_QUEUE_URL`                 | outbox relay / consumer                     | disabled                     |
+| `ENABLE_DIAGNOSTICS`            | `/metrics`, `/health/details`, `/_circuit`  | `false` prod                 |
+| `OUTBOX_MAX_ATTEMPTS`           | terminal failure budget                     | `10`                         |
+| `IDEMPOTENCY_TTL_HOURS`         | idempotency retention                       | `24`                         |
+| `RETENTION_AUDIT_DAYS`          | `audit_log` retention window                | `90`                         |
+| `RETENTION_OUTBOX_DAYS`         | published outbox retention                  | `7`                          |
+| `RETENTION_OUTBOX_DEAD_DAYS`    | dead outbox retention                       | `30`                         |
+| `RETENTION_OUTBOX_PENDING_DAYS` | pending outbox window (`--include-pending`) | `30`                         |
+| `RETENTION_INBOX_DAYS`          | `inbox_events` retention                    | `30`                         |
+| `TRUST_PROXY`                   | proxy hops or CIDR range                    | `1`                          |
 
 No secret belongs in `.env` committed to git, a Terraform variable file, or the
 task definition. In AWS, secrets live in SSM `SecureString` and are injected by
@@ -183,11 +184,15 @@ terraform -chdir=terraform plan  -var-file=environments/dev.tfvars
 terraform -chdir=terraform apply -var-file=environments/dev.tfvars
 ```
 
-Before the first apply, set `project_name`, `owner`, `cost_center`,
-`alert_email`, and choose an `environment`. For production also set
-`acm_certificate_arn` and the real alert address. The bootstrap stack's
-`github_repo` is required and must be your `owner/repository`; it scopes the OIDC
-trust policy so a fork cannot be assumed by another repository.
+Before the first apply, set `project_name`, `owner`, `cost_center` and choose an
+`environment`. Production needs `alert_email` and `acm_certificate_arn`, which
+are intentionally absent from `prod.tfvars`: export them as
+`TF_VAR_alert_email` / `TF_VAR_acm_certificate_arn` locally, or set them once in
+CI. `terraform-plan.yml` reads `ALERT_EMAIL` / `ACM_CERTIFICATE_ARN` from the
+`terraform-prod` Environment, exports the values as `TF_VAR_*`, and fails
+before requesting AWS credentials if either is missing. The bootstrap stack's
+`github_repo` is required and must be your `owner/repository`; it scopes the
+OIDC trust policy so a fork cannot be assumed by another repository.
 
 - CI/CD: [`.github/workflows/pipeline.yml`](.github/workflows/pipeline.yml)
 - Deploy/rollback: [`docs/runbooks/deploy.md`](docs/runbooks/deploy.md),
@@ -207,8 +212,10 @@ deploy time. The ECS deployment circuit breaker rolls back unhealthy revisions.
 1. Change `project_name` in `terraform/environments/*.tfvars`; it prefixes every
    AWS resource. Update `package.json` names if you want your own workspace
    scope.
-2. Set `github_repo` in the bootstrap stack and configure the `AWS_ROLE_ARN`
-   (deploy) and `AWS_TERRAFORM_ROLE_ARN` (plan/teardown) repository secrets.
+2. Set `github_repo` in the bootstrap stack and apply it once per environment.
+   Store the deploy role ARN as `AWS_ROLE_ARN` on each GitHub Environment and
+   the Terraform role ARN as `AWS_TERRAFORM_ROLE_ARN` on `terraform-<env>` and
+   `destroy` (see `docs/runbooks/bootstrap.md`).
 3. Replace the example domain: `migrations/sql/003` and `007` contain demo
    catalog seeds. Remove them for a real deployment, or replace them with your
    own reference data. Keep schema migrations free of business data.

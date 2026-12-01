@@ -3,15 +3,33 @@
 This roadmap describes direction, not commitments. Priorities are driven by
 issues, security reports and real deployment needs.
 
+## Recently landed
+
+- Retention/archival for `audit_log`, `outbox_events` and `inbox_events` shipped
+  as a batched, dry-run-by-default job
+  ([runbook](docs/runbooks/retention.md), [ADR-009](docs/adr/ADR-009-retention.md)).
+  Partitioning those tables remains deferred until volume makes batched deletes
+  or VACUUM impractical.
+- Workspace lockfiles are consolidated on the root `package-lock.json`; there is
+  one npm install for the monorepo instead of one per service.
+- CI gating is consistent: Terraform checks run on `main` pushes as well as
+  pull requests, certificate-only changes count as code for the audit/build
+  gates, and `ci-required` aggregates the jobs selected by each filter. The
+  ruleset that enforces it is still pending (see Near term).
+- OIDC is split and pinned: the deploy role no longer has Terraform state
+  access, both roles pin the workflow file and `refs/heads/main`, and teardown
+  validates its dispatch inputs before touching AWS.
+
 ## Near term
 
+- Apply the documented `main` ruleset with an admin token and add a scoped
+  bypass for the semantic-release push (or move the release to a PR). The
+  artifact is ready (`.github/rulesets/main.json`); applying it is an operator
+  step, not a repo control.
+- Schedule the retention job (`node scripts/retention.js --apply`) with a
+  dry-run check and failure alerting. It is manual today; the batching and
+  archival flags are already implemented.
 - Publish a reusable validation-only workflow for downstream forks.
-
-Retention/archival for `audit_log`, `outbox_events` and `inbox_events` shipped
-as a batched, dry-run-by-default job
-([runbook](docs/runbooks/retention.md), [ADR-009](docs/adr/ADR-009-retention.md)).
-Partitioning those tables remains deferred until volume makes batched deletes
-or VACUUM impractical.
 
 ## Production readiness
 
