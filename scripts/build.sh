@@ -7,7 +7,8 @@
 #
 # What it does:
 #   1. Authenticates with ECR
-#   2. Builds and pushes :sha-<git_sha> + :latest tags for all 6 images
+#   2. Builds and pushes a :sha-<git_sha> tag for all 6 images
+#      (no :latest; ECR is immutable and deploy.sh pins the digest)
 #
 # Called by:
 #   - GitHub Actions "build" job (GIT_SHA set by the runner)
@@ -15,7 +16,9 @@
 #
 # Prerequisites:
 #   - AWS CLI configured with ECR push permissions (or GitHub Actions OIDC role)
-#   - Docker running
+#   - Docker running; builds target linux/amd64 by default because Fargate
+#     tasks run x86_64. Override only for local experiments:
+#     DOCKER_PLATFORM=linux/arm64 ./scripts/build.sh
 #   - chmod +x scripts/build.sh
 # =============================================================================
 
@@ -25,31 +28,38 @@ AWS_REGION="${AWS_REGION:-us-east-2}"
 PROJECT_NAME="${PROJECT_NAME:-erp-pipeline}"
 GIT_SHA="${1:-$(git rev-parse --short HEAD)}"
 IMAGE_TAG="sha-${GIT_SHA}"
+# Fargate defaults to linux/x86_64; an arm64 image pushed from an Apple Silicon
+# host fails at task start with "exec format error".
+PLATFORM="${DOCKER_PLATFORM:-linux/amd64}"
 
 SERVICES=("productos" "ordenes" "stock" "gateway" "nginx" "migrations")
 
-# Fase 2: servicios usan root context para incluir packages/shared (monorepo).
-# nginx mantiene contexto propio. migrations también usa la raíz porque su
-# Dockerfile copia migrations/* y certs/* (rutas root-relative).
-declare -A BUILD_CONTEXTS=(
-  [productos]="."
-  [ordenes]="."
-  [stock]="."
-  [gateway]="."
-  [nginx]="nginx"
-  [migrations]="."
-)
+# Build context per service. Bash 3.2 (macOS /bin/bash) has no associative
+# arrays, so both maps are plain functions with a case.
+build_context() {
+  case "$1" in
+    nginx) echo "nginx" ;;
+    *) echo "." ;;
+  esac
+}
 
-declare -A DOCKERFILES=(
-  [productos]="services/productos/Dockerfile"
-  [ordenes]="services/ordenes/Dockerfile"
-  [stock]="services/stock/Dockerfile"
-  [gateway]="services/gateway/Dockerfile"
-  [nginx]="nginx/Dockerfile"
-  [migrations]="migrations/Dockerfile"
-)
+dockerfile_for() {
+  case "$1" in
+    productos) echo "services/productos/Dockerfile" ;;
+    ordenes) echo "services/ordenes/Dockerfile" ;;
+    stock) echo "services/stock/Dockerfile" ;;
+    gateway) echo "services/gateway/Dockerfile" ;;
+    nginx) echo "nginx/Dockerfile" ;;
+    migrations) echo "migrations/Dockerfile" ;;
+    *)
+      echo "ERROR: unknown service '$1'" >&2
+      return 1
+      ;;
+  esac
+}
 
 echo "=== Build: ${PROJECT_NAME} @ ${IMAGE_TAG} ==="
+echo "Platform: ${PLATFORM}"
 echo ""
 
 AWS_ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
@@ -68,13 +78,14 @@ echo ""
 echo "[2/2] Building and pushing images..."
 
 for service in "${SERVICES[@]}"; do
-  context="${BUILD_CONTEXTS[$service]}"
-  dockerfile="${DOCKERFILES[$service]}"
+  context="$(build_context "${service}")"
+  dockerfile="$(dockerfile_for "${service}")"
   image_base="${ECR_BASE}/${PROJECT_NAME}-${service}"
 
   echo ""
   echo "  Building ${service} from ${context} (dockerfile ${dockerfile})..."
   docker build \
+    --platform "${PLATFORM}" \
     --tag "${image_base}:${IMAGE_TAG}" \
     --build-arg BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
     --build-arg GIT_SHA="${GIT_SHA}" \
