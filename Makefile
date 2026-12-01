@@ -35,7 +35,7 @@ help:
 	@echo "  make tf-plan-prod   - terraform plan -var-file=environments/prod.tfvars (Fase 7.1)"
 	@echo "  make sec-scan       - gitleaks + trivy fs (bloqueante; SEC_SCAN_SOFT=1 solo informa)"
 	@echo "  make nuke           - down -v --remove-orphans (borra pgdata del proyecto)"
-	@echo "  make verify         - lint + format-check + migration lint + compose + tf fmt/validate (Fase 7)"
+	@echo "  make verify         - lint + format-check + migration/workflow lint + compose + tf fmt/validate (Fase 7)"
 	@echo "  make verify-full    - verify + docs-links + tests + ledger + data-model con postgres real"
 	@echo ""
 	@echo "Node 24.15+ (nvm use / asdf install). Ver CONTRIBUTING.md."
@@ -178,11 +178,12 @@ sec-scan:
 verify: lint format-check
 	bash scripts/check-rds-ca.sh
 	node scripts/check-migrations.js
+	node scripts/check-workflows.js
 	node --test scripts/__tests__/*.test.js
 	docker compose config -q && echo "compose config: ok"
 	terraform -chdir=terraform fmt -check -recursive && echo "terraform fmt: ok" || (echo "terraform fmt: run 'make tf-fmt'" && exit 1)
 	terraform -chdir=terraform init -backend=false -input=false >/dev/null && terraform -chdir=terraform validate -no-color && echo "terraform validate: ok"
-	@echo "verify: ok — lint + format + compose + terraform + RDS CA; for the full env check run make verify-full"
+	@echo "verify: ok — lint + format + workflow/migration lint + compose + terraform + RDS CA; for the full env check run make verify-full"
 
 # Verify completo: lo anterior + links de docs + tests contra postgres real.
 # Levanta postgres (solo ese servicio), aplica migraciones y corre la suite con
