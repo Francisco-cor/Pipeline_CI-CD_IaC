@@ -25,7 +25,22 @@ const PG_ERRORS = {
   23514: [400, 'VALIDATION_ERROR', 'value violates a database constraint'],
   '22P02': [400, 'VALIDATION_ERROR', 'invalid input syntax'],
   22003: [400, 'VALIDATION_ERROR', 'numeric value out of range'],
+  // Transient concurrency failures: the transaction rolled back, so retrying
+  // the whole request is safe and is the documented client behavior.
+  '40P01': [503, 'RETRY_LATER', 'database deadlock detected; retry the request'],
+  40001: [503, 'RETRY_LATER', 'database serialization failure; retry the request'],
+  // PostgreSQL rejects new sessions when max_connections is exhausted.
+  53300: [503, 'DB_UNAVAILABLE', 'database is temporarily unavailable; retry later'],
 };
+
+// SQLSTATE is five alphanumerics and always contains a digit. Node system
+// errors (ECONNREFUSED, EPIPE, ...) have letters only or extra characters, so
+// this check maps PostgreSQL errors without treating every err.code as one.
+const PG_CODE_RE = /^(?=[0-9A-Z]{5}$)(?=.*[0-9])/;
+
+function isPgCode(code) {
+  return typeof code === 'string' && PG_CODE_RE.test(code);
+}
 
 /**
  * Turns transport/PostgreSQL errors into operational AppErrors so clients get
@@ -52,6 +67,12 @@ function normalizeError(err) {
   // The stock invariant trigger raises a plain plpgsql exception.
   if (typeof err.message === 'string' && err.message.includes('stock insuficiente')) {
     return new AppError(409, 'STOCK_CONFLICT', err.message);
+  }
+
+  // Any other PostgreSQL error (query errors, trigger exceptions, ...) must not
+  // reach the client with the raw SQLSTATE or the database message.
+  if (isPgCode(err.code)) {
+    return new AppError(500, 'INTERNAL_ERROR', 'internal error');
   }
 
   return err;

@@ -85,7 +85,14 @@ database conflicts use `details: { pgCode }`).
 | `IDEMPOTENCY_KEY_REUSED`                           | 409  | same key with a different body             |
 | `IDEMPOTENCY_IN_PROGRESS`                          | 409  | original request is still in flight        |
 | `UPSTREAM_UNAVAILABLE`                             | 503  | BFF cannot reach the orders service        |
+| `RETRY_LATER`                                      | 503  | deadlock/serialization conflict; retry     |
+| `DB_UNAVAILABLE`                                   | 503  | database at capacity; retry later          |
 | `INTERNAL_ERROR`                                   | 500  | unexpected error; details are never leaked |
+
+`RETRY_LATER` and `DB_UNAVAILABLE` are transient: the transaction was rolled
+back, so the request can be retried with backoff (keep the same
+`Idempotency-Key` for `POST` requests). Unmapped PostgreSQL errors are reported
+as `INTERNAL_ERROR` and never expose the SQLSTATE or the database message.
 
 Every response carries `X-Request-Id`; a client-supplied value is preserved only
 if it is 1–128 safe characters.

@@ -27,6 +27,9 @@ describe('centralised error mapping', () => {
     ['23503', 409, 'CONFLICT'],
     ['22P02', 400, 'VALIDATION_ERROR'],
     ['22003', 400, 'VALIDATION_ERROR'],
+    ['40P01', 503, 'RETRY_LATER'],
+    ['40001', 503, 'RETRY_LATER'],
+    ['53300', 503, 'DB_UNAVAILABLE'],
   ])('maps PostgreSQL %s to %i %s', async (pgCode, status, code) => {
     const res = await request(app).get(`/pg/${pgCode}`);
     expect(res.status).toBe(status);
@@ -49,6 +52,16 @@ describe('centralised error mapping', () => {
     const res = await request(app).get('/stock-conflict');
     expect(res.status).toBe(409);
     expect(res.body.error.code).toBe('STOCK_CONFLICT');
+  });
+
+  it('does not leak an unmapped PostgreSQL code or message', async () => {
+    const res = await request(app).get('/pg/42P01');
+    expect(res.status).toBe(500);
+    expect(res.body.error.code).toBe('INTERNAL_ERROR');
+    expect(res.body.error.message).toBe('internal error');
+    expect(res.body.error.details).toBeUndefined();
+    expect(JSON.stringify(res.body)).not.toContain('42P01');
+    expect(JSON.stringify(res.body)).not.toContain('database said no');
   });
 
   it('leaves unknown errors as 500 internal error', () => {
