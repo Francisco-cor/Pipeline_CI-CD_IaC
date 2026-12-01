@@ -1,5 +1,7 @@
 'use strict';
 
+const { EventEmitter } = require('events');
+
 const express = require('express');
 const request = require('supertest');
 
@@ -28,6 +30,10 @@ function buildApp(pool) {
   app.post('/productos/:id', (req, res) => {
     req.auth = { sub: 'u-1', role: 'operator', tenantId: 't-1' };
     req.id = 'req-123';
+    res.status(201).json({ ok: true });
+  });
+  app.post('/productos', (_req, res) => {
+    res.locals.auditResourceId = 'created-77';
     res.status(201).json({ ok: true });
   });
   app.get('/productos', (req, res) => res.json({ ok: true }));
@@ -64,6 +70,49 @@ describe('audit log', () => {
       'req-123',
       JSON.stringify({ method: 'POST', path: '/productos/42' }),
     ]);
+  });
+
+  it('uses res.locals.auditResourceId as the created resource id', async () => {
+    const pool = recordingPool();
+    const res = await request(buildApp(pool)).post('/productos').send({});
+    expect(res.status).toBe(201);
+    await tick();
+
+    expect(pool.calls[0].params[4]).toBe('productos');
+    expect(pool.calls[0].params[5]).toBe('created-77');
+  });
+
+  it('writes once on close without finish (aborted connection)', async () => {
+    const pool = recordingPool();
+    const middleware = auditLog({ pool, logger: { warn: jest.fn() } });
+    const req = {
+      method: 'POST',
+      originalUrl: '/productos',
+      path: '/productos',
+      params: {},
+      auth: { sub: 'u-1', role: 'operator', tenantId: 't-1' },
+      id: 'req-close',
+    };
+    const res = new EventEmitter();
+    res.statusCode = 499;
+    res.locals = {};
+    middleware(req, res, () => {});
+
+    res.emit('close');
+    await tick();
+    expect(pool.query).toHaveBeenCalledTimes(1);
+    expect(pool.calls[0].params.slice(3, 8)).toEqual([
+      'post:productos',
+      'productos',
+      null,
+      499,
+      'req-close',
+    ]);
+
+    // A later finish must not duplicate the row.
+    res.emit('finish');
+    await tick();
+    expect(pool.query).toHaveBeenCalledTimes(1);
   });
 
   it('does not break the response when the audit insert fails', async () => {

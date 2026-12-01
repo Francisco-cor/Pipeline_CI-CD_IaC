@@ -304,6 +304,7 @@ router.post(
       cache.del('productos:list:*').catch(ignoreError);
       for (const item of items) cache.del(`productos:id:${item.producto_id}`).catch(ignoreError);
 
+      res.locals.auditResourceId = data.id;
       res.status(201).json({ data });
     } catch (err) {
       if (client) await client.query('ROLLBACK').catch(ignoreError);

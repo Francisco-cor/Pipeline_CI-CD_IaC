@@ -7,8 +7,10 @@
 // never changes the response the client already received. The request itself
 // must not fail because the audit table is temporarily unavailable.
 //
-// The row is written on `res.finish`, so `req.auth` and `req.id` are already
-// populated by the authentication/request-id middlewares.
+// The row is written on `finish` or, for aborted connections, on `close`.
+// Both listeners share a guard so a normal response writes exactly one row.
+// By then `req.auth` and `req.id` are already populated by the
+// authentication/request-id middlewares.
 
 const { auditEnabled } = require('./config');
 
@@ -33,8 +35,16 @@ function auditAction(method, resource) {
 async function insertAuditRow(pool, req, res) {
   const auth = req.auth || {};
   const pathname = req.originalUrl || req.path || '';
-  const { resource, resourceId } = deriveResource(pathname.split('?')[0]);
+  const derived = deriveResource(pathname.split('?')[0]);
+  // Handlers that create a resource know the id before the path does; prefer
+  // the explicit id over the derived path segment (route params still win).
+  const explicitResourceId = res.locals && res.locals.auditResourceId;
+  const resourceId =
+    explicitResourceId !== undefined && explicitResourceId !== null
+      ? String(explicitResourceId)
+      : derived.resourceId;
   const id = req.params && req.params.id !== undefined ? req.params.id : resourceId;
+  const { resource } = derived;
 
   await pool.query(
     `INSERT INTO audit_log
@@ -69,7 +79,10 @@ function auditLog(opts = {}) {
   return (req, res, next) => {
     if (!auditEnabled() || !MUTATING_METHODS.has(req.method)) return next();
 
-    res.on('finish', () => {
+    let recorded = false;
+    const record = () => {
+      if (recorded) return;
+      recorded = true;
       if (!pool || typeof pool.query !== 'function') return;
       insertAuditRow(pool, req, res).catch(err => {
         logger.warn('audit_write_failed', {
@@ -79,7 +92,12 @@ function auditLog(opts = {}) {
           requestId: req.id,
         });
       });
-    });
+    };
+
+    // finish covers normal responses; close also fires when the client
+    // aborts before the response completes.
+    res.on('finish', record);
+    res.on('close', record);
 
     return next();
   };

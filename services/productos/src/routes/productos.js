@@ -146,6 +146,7 @@ router.post(
       await client.query('COMMIT');
 
       await cache.del('productos:list:*');
+      res.locals.auditResourceId = fresh.rows[0].id;
       res.status(201).json({ data: fresh.rows[0] });
     } catch (err) {
       await client.query('ROLLBACK').catch(() => {});
