@@ -56,6 +56,16 @@ output "alb_target_group_arn_suffix" {
   value       = var.enable_alb ? try(aws_lb_target_group.app[0].arn_suffix, "") : ""
 }
 
+output "alb_access_logs_bucket" {
+  description = "S3 bucket that receives ALB access logs, or empty when access logs are disabled."
+  value       = var.enable_alb && var.enable_access_logs ? aws_s3_bucket.alb_logs[0].bucket : ""
+}
+
+output "alb_access_logs_prefix" {
+  description = "Key prefix the ALB uses inside the access log bucket (alb), or empty when disabled."
+  value       = var.enable_alb && var.enable_access_logs ? "alb" : ""
+}
+
 output "ecs_service_arn" {
   description = "ARN of the ECS service. Used to scope dashboards and operational tooling to the exact service."
   value       = aws_ecs_service.app.id

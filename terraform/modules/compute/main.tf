@@ -141,6 +141,7 @@ locals {
 
 data "aws_region" "current" {}
 data "aws_caller_identity" "current" {}
+data "aws_elb_service_account" "main" {}
 
 resource "aws_ecs_task_definition" "app" {
   family                   = "${var.project_name}-${var.environment}-app"
@@ -373,6 +374,94 @@ resource "aws_security_group_rule" "app_from_alb" {
   description              = "Fase 10.4 - ALB to app nginx 80"
 }
 
+# --- ALB access logs (Fase 5B — opt-in, prod only by default) ---
+# One record per request is the only per-request evidence available when the
+# aggregated ALB metrics cannot explain a 5xx, a timeout or a WAF false
+# positive. The bucket is private, encrypted with SSE-S3 and expires objects
+# through a lifecycle rule, so the cost is bounded by retention.
+resource "aws_s3_bucket" "alb_logs" {
+  count = var.enable_alb && var.enable_access_logs ? 1 : 0
+
+  bucket        = "${var.project_name}-${var.environment}-alb-logs-${data.aws_caller_identity.current.account_id}-${data.aws_region.current.name}"
+  force_destroy = var.environment != "prod"
+
+  tags = {
+    Name = "${var.project_name}-${var.environment}-alb-logs"
+  }
+}
+
+resource "aws_s3_bucket_public_access_block" "alb_logs" {
+  count = var.enable_alb && var.enable_access_logs ? 1 : 0
+
+  bucket = aws_s3_bucket.alb_logs[0].id
+
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "alb_logs" {
+  count = var.enable_alb && var.enable_access_logs ? 1 : 0
+
+  bucket = aws_s3_bucket.alb_logs[0].id
+
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm = "AES256"
+    }
+  }
+}
+
+resource "aws_s3_bucket_lifecycle_configuration" "alb_logs" {
+  count = var.enable_alb && var.enable_access_logs ? 1 : 0
+
+  bucket = aws_s3_bucket.alb_logs[0].id
+
+  rule {
+    id     = "expire-alb-access-logs"
+    status = "Enabled"
+
+    filter {}
+
+    expiration {
+      days = var.access_logs_retention_days
+    }
+
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 7
+    }
+  }
+}
+
+# Official ALB access log policy: the regional ELB account may only put objects
+# under the prefix the load balancer writes to. No ACLs are involved.
+data "aws_iam_policy_document" "alb_logs" {
+  count = var.enable_alb && var.enable_access_logs ? 1 : 0
+
+  statement {
+    sid    = "AllowALBAccessLogs"
+    effect = "Allow"
+
+    principals {
+      type        = "AWS"
+      identifiers = [data.aws_elb_service_account.main.arn]
+    }
+
+    actions   = ["s3:PutObject"]
+    resources = ["${aws_s3_bucket.alb_logs[0].arn}/alb/AWSLogs/${data.aws_caller_identity.current.account_id}/*"]
+  }
+}
+
+resource "aws_s3_bucket_policy" "alb_logs" {
+  count = var.enable_alb && var.enable_access_logs ? 1 : 0
+
+  bucket = aws_s3_bucket.alb_logs[0].id
+  policy = data.aws_iam_policy_document.alb_logs[0].json
+
+  depends_on = [aws_s3_bucket_public_access_block.alb_logs]
+}
+
 resource "aws_lb" "main" {
   count              = var.enable_alb ? 1 : 0
   name               = "${var.project_name}-${var.environment}-alb"
@@ -382,6 +471,20 @@ resource "aws_lb" "main" {
   subnets            = var.public_subnet_ids
 
   enable_deletion_protection = var.environment == "prod"
+
+  dynamic "access_logs" {
+    for_each = var.enable_alb && var.enable_access_logs ? [1] : []
+
+    content {
+      bucket  = aws_s3_bucket.alb_logs[0].bucket
+      prefix  = "alb"
+      enabled = true
+    }
+  }
+
+  # The bucket policy must exist before the ALB starts writing, otherwise the
+  # first apply fails with "Access Denied for bucket".
+  depends_on = [aws_s3_bucket_policy.alb_logs]
 
   tags = {
     Name = "${var.project_name}-${var.environment}-alb"

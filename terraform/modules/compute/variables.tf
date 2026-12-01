@@ -85,6 +85,23 @@ variable "acm_certificate_arn" {
   default     = ""
 }
 
+variable "enable_access_logs" {
+  description = "Write one ALB access log record per request to a dedicated S3 bucket. Requires enable_alb=true; the bucket, policy and lifecycle only exist while both toggles are true."
+  type        = bool
+  default     = false
+}
+
+variable "access_logs_retention_days" {
+  description = "Days before the ALB access log lifecycle rule expires an object. 90 days covers a quarter of incident review."
+  type        = number
+  default     = 90
+
+  validation {
+    condition     = var.access_logs_retention_days >= 1 && var.access_logs_retention_days <= 3653
+    error_message = "access_logs_retention_days must be between 1 and 3653 days."
+  }
+}
+
 variable "enable_autoscaling" {
   description = "Fase 10.3 — habilita App Auto Scaling target tracking CPU 70%."
   type        = bool

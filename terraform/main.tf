@@ -53,8 +53,11 @@ provider "aws" {
 locals {
   is_prod                       = var.environment == "prod"
   effective_deletion_protection = var.enable_deletion_protection != null ? var.enable_deletion_protection : local.is_prod
-  sqs_queue_url                 = var.enable_sqs ? try(aws_sqs_queue.ordenes[0].url, "") : ""
-  sqs_queue_arn                 = var.enable_sqs ? try(aws_sqs_queue.ordenes[0].arn, "") : ""
+  # Access logs are opt-in per environment: prod gets per-request evidence,
+  # dev/staging keep the free path unless someone overrides the variable.
+  effective_access_logs = var.enable_access_logs != null ? var.enable_access_logs : local.is_prod
+  sqs_queue_url         = var.enable_sqs ? try(aws_sqs_queue.ordenes[0].url, "") : ""
+  sqs_queue_arn         = var.enable_sqs ? try(aws_sqs_queue.ordenes[0].arn, "") : ""
   # Never render the AUTH token into an environment variable: when Redis is
   # enabled the rediss:// URL is injected from SSM (redis_secret_arn). Keeping
   # this empty also avoids leaking the token in plan output.
@@ -78,6 +81,7 @@ resource "terraform_data" "configuration_guard" {
     environment = var.environment
     alb         = var.enable_alb
     nat         = var.enable_nat_gateway
+    access_logs = local.effective_access_logs
   }
 
   lifecycle {
@@ -109,6 +113,11 @@ resource "terraform_data" "configuration_guard" {
     precondition {
       condition     = !local.is_prod || var.enable_waf
       error_message = "production requires enable_waf=true when the public ALB is enabled."
+    }
+
+    precondition {
+      condition     = !local.effective_access_logs || var.enable_alb
+      error_message = "enable_access_logs=true requires enable_alb=true so there is an ALB to log."
     }
 
     precondition {
@@ -231,6 +240,7 @@ module "compute" {
   # Fase 10 toggles
   enable_alb               = var.enable_alb
   acm_certificate_arn      = var.acm_certificate_arn
+  enable_access_logs       = local.effective_access_logs
   enable_autoscaling       = var.enable_autoscaling
   autoscaling_min_capacity = var.autoscaling_min_capacity
   autoscaling_max_capacity = var.autoscaling_max_capacity

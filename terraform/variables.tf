@@ -142,6 +142,13 @@ variable "acm_certificate_arn" {
   }
 }
 
+variable "enable_access_logs" {
+  description = "Write ALB access logs to a dedicated S3 bucket. Null = auto (true in prod, false in dev/staging); requires enable_alb=true. Override with an explicit true/false only."
+  type        = bool
+  default     = null
+  nullable    = true
+}
+
 variable "enable_autoscaling" {
   description = "Fase 10.3 — Habilita App Auto Scaling target tracking CPU 70% (y opcional ALB request count). False mantiene desired_count=1 FinOps; true escala 1-4."
   type        = bool

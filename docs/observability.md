@@ -169,6 +169,38 @@ El `httpRequest.requestId` del WAF es el identificador del balanceador, no el `X
 
 ---
 
+## ALB — access logs
+
+Con `enable_alb = true` y `enable_access_logs = true`, el ALB escribe un registro por petición en un bucket S3 dedicado:
+
+| Elemento       | Valor                                                                   |
+| -------------- | ----------------------------------------------------------------------- |
+| Bucket         | `erp-pipeline-{env}-alb-logs-<account-id>-<region>`                     |
+| Prefijo        | `alb`                                                                   |
+| Ruta           | `s3://<bucket>/alb/AWSLogs/<account-id>/<region>/<year>/<month>/<day>/` |
+| Cifrado        | SSE-S3 (`AES256`)                                                       |
+| Acceso público | bloqueado en las cuatro opciones de public access block                 |
+| Retención      | 90 días por defecto (`access_logs_retention_days`)                      |
+
+El bucket tiene una política que solo permite `s3:PutObject` a la cuenta de ELB de la región (`data.aws_elb_service_account`) sobre el prefijo `alb/AWSLogs/<account-id>/*`. No se usan ACLs: el bucket es privado y el ALB escribe con la política.
+
+**Habilitar y deshabilitar.** El root calcula `enable_access_logs` por entorno: `null` (default) equivale a `true` en prod y `false` en dev/staging. Se puede forzar con `-var="enable_access_logs=true"` o en el tfvars del entorno, siempre que `enable_alb=true`; el guard del root rechaza la combinación contraria. Al deshabilitarlo, el ALB deja de escribir, pero el bucket y sus objetos permanecen hasta el `destroy` o la expiración del lifecycle.
+
+**Consulta rápida.** No hay tabla en Athena ni Glue; para una investigación puntual, lista y descarga el objeto:
+
+```bash
+aws s3 ls "s3://erp-pipeline-{env}-alb-logs-<account-id>-<region>/alb/AWSLogs/<account-id>/" --recursive | tail
+aws s3 cp "s3://erp-pipeline-{env}-alb-logs-<account-id>-<region>/alb/AWSLogs/<account-id>/<region>/<year>/<month>/<day>/<file>.log.gz" - | gunzip | head
+```
+
+Cada línea sigue el formato de access logs de ALB: tipo, timestamp, nombre del balanceador, `client:port`, `target:port`, tiempos de proceso, códigos de estado del ALB y del target, bytes, request, user-agent, cifrado TLS, target group, `trace_id` y dominio. Para un 5xx sistémico, filtra por el campo de estado del target; para un timeout, compara los tres tiempos de proceso.
+
+**Coste.** El ALB no cobra por access logs; se paga el almacenamiento S3 (~$0.023/GB-mes) y las peticiones PUT/GET. Con el tráfico de este proyecto son céntimos al mes; el lifecycle de 90 días acota el crecimiento.
+
+**Alarmas que cubren el ALB:** `alb-unhealthy-hosts`, `alb-5xx-ratio` y `alb-latency-p95` (tabla de alarmas). Los access logs añaden la evidencia por request que las métricas agregadas no dan.
+
+---
+
 ## Métricas — prom-client + EMF
 
 **Endpoints:**

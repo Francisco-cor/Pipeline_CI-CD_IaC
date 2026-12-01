@@ -71,6 +71,11 @@ output "alb_arn_suffix" {
   value       = module.compute.alb_arn_suffix
 }
 
+output "alb_access_logs_bucket" {
+  description = "S3 bucket receiving ALB access logs. Empty when enable_alb=false or enable_access_logs=false."
+  value       = module.compute.alb_access_logs_bucket
+}
+
 output "waf_web_acl_arn" {
   description = "WAFv2 web ACL ARN when enable_waf=true."
   value       = var.enable_waf ? module.waf[0].web_acl_arn : ""
