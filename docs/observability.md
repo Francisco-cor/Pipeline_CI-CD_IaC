@@ -10,7 +10,7 @@
 | **Métricas**  | `prom-client` `http_request_duration_ms` (histogram) + `http_requests_total` + `http_active_requests` + EMF `HttpLatency/HttpRequestCount` → CloudWatch Metrics (`metrics.js:20`) | `GET /metrics` per-service + EMF via logs                                                |
 | **Dashboard** | 6 widgets CPU/Mem/Error/Latency p95/5xx/DB conns + log table top errors (`dashboard.tf:10`)                                                                                       | CloudWatch `erp-pipeline-{env}-overview`                                                 |
 | **Alarmas**   | `ServiceErrorCount>10/5m`, `p95>500ms`, `5xx>10/5m`, `DBConnections>80` → SNS `alert_email` (`observability.tf:49-110`)                                                           | SNS + `aws logs tail`                                                                    |
-| **Tracing**   | OTel SDK `NodeSDK` + `auto-instrumentations` + `OTLPTraceExporter` (`tracing.js:20`) → X-Ray/OTel collector si `OTEL_ENABLED=true`                                                | `http://localhost:4318/v1/traces`                                                        |
+| **Tracing**   | OTel SDK `NodeSDK` + instrumentaciones explícitas (http, express, pg, ioredis, aws-sdk) + `OTLPTraceExporter` (`tracing.js`) → X-Ray/OTel collector si `OTEL_ENABLED=true`       | `http://localhost:4318/v1/traces`                                                        |
 | **Health**    | `/health` (readiness DB), `/health/live` (liveness), `/health/ready`, `/health/details` pool stats (`health.js:60`)                                                               | ECS + k8s probes                                                                         |
 
 ---
@@ -259,7 +259,7 @@ aws ce get-cost-and-usage --time-period Start=2026-11-01,End=2026-12-01 --granul
 
 ## Tracing — `packages/shared/src/tracing.js:1` (Fase 9.6)
 
-**Init:** `services/*/src/index.js:3` `initTracing(serviceName)` antes de cualquier `require` instrumentado. Usa `NodeSDK` + `getNodeAutoInstrumentations` (http, express, pg) + `OTLPTraceExporter`.
+**Init:** `services/*/src/index.js:3` `initTracing(serviceName)` antes de cualquier `require` instrumentado. Usa `NodeSDK` + `OTLPTraceExporter` y una lista **explícita** de instrumentaciones: `@opentelemetry/instrumentation-http`, `-express`, `-pg`, `-ioredis` y `-aws-sdk` (SQS). El meta-paquete `auto-instrumentations-node` se eliminó a propósito: arrastraba ~40 instrumentaciones y la cadena `resource-detector-gcp → gcp-metadata → gaxios → glob`, con advisories críticos y sin uso en este stack.
 
 **Env toggles:**
 
