@@ -1,3 +1,51 @@
+# [1.15.0](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/compare/v1.14.0...v1.15.0) (2026-12-01)
+
+
+### Bug Fixes
+
+* **audit:** record aborted mutations and the created resource id ([6b5cf2e](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/6b5cf2e669332270b26356a705206de4e1a16d86))
+* **cache:** share Redis with ordenes and disable caching without it ([9511a75](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/9511a7565e1d90402ff53665a95d12a244511d61))
+* **canary:** fail manual probes without a URL and document the skip ([c6a75a0](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/c6a75a01a8fa6e4c6ccf7e305ede16c22dc23095))
+* **ci:** gate terraform checks on pushes as well as pull requests ([0686028](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/0686028d0d32daf3a6cdaad5e7398c33978c8572))
+* **ci:** keep terraform checks on pull requests only ([e8408ba](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/e8408ba52468e11ae7380c9638713366d1c15b0b))
+* **ci:** make AWS deployment opt-in and keep CI green without AWS ([ca0dc06](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/ca0dc06a3cb75cfc1bd2159ae6e82f6f731e3765))
+* **ci:** scan the full git history for secrets on main pushes ([e0ae09f](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/e0ae09f282827c16d8149da48e4bf05e2d1b3466))
+* **ci:** treat certificate changes as code for the audit and build gates ([b6f0b73](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/b6f0b7382805ba6b62a088fd68e79290a775951b))
+* **ci:** verify the actionlint download checksum ([b0d668c](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/b0d668c28f7ea5fb517beee74d31a9147d6c414c))
+* **compose:** drop capabilities, enforce read-only roots and add limits ([b1137e9](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/b1137e9e595eab3952ae3a182bce5ac665a53377))
+* **db:** size the connection pool explicitly per service ([5f08379](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/5f083794ff5337490df6b5f67feab9b2229bae7d))
+* **dx:** make the local security scan fail on findings ([4cf515e](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/4cf515e886384e5a1c06aeb5b8dcda2fff015ad4))
+* **dx:** stop pruning unrelated Docker volumes ([bc4e0a2](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/bc4e0a287778dbea6c7d9914109b2d088514a30f))
+* **errors:** map deadlocks and capacity failures to retryable 503 ([b81df6f](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/b81df6fdb999beec9fa83b73084d737520bbebfc))
+* **iam:** remove terraform state permissions from the deploy role ([86668c9](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/86668c9b592fab48370b2f663edbec17b297affa))
+* **metrics:** bound the route label for unmatched requests ([09b0e8d](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/09b0e8d28d87ddf634ac94d175db578ff641c5be))
+* **oidc:** pin environment tokens to the trusted workflows on main ([42971f1](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/42971f1519322d7636fb506ef0cc257af0000d05))
+* **ordenes:** lock products before inserting the order row ([10e1b0b](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/10e1b0b8aef09c8f570d8ee0dc7660dea1db8f1e))
+* **productos:** cap the cacheable pagination offset ([3fbc5f2](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/3fbc5f2dcc2f1796c3735e81b823e19b1219426d))
+* **scripts:** make the manual build portable and amd64-pinned ([e8546fa](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/e8546fa9c21bbed6ccc5a4f2d02b0d7a3ed65aea))
+* **teardown:** validate dispatch inputs before touching AWS ([0cc5f68](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/0cc5f68a2db309e92f750c725f8a9865a0c09228))
+* **terraform:** accept a null WAF log retention on Terraform 1.9 ([123290b](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/123290b8a43de1424b1c1705d078bdf94c52811f))
+* **terraform:** pass enable_redis to the compute module ([1bd83ae](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/1bd83ae926c050ab15a1e419e9c192f698855dfe))
+* **terraform:** point the ALB target group at readiness ([d1485e5](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/d1485e52b5eaf444786e4e228b26a9eba345b1c5))
+* **terraform:** require the production inputs through environment variables ([22515e6](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/22515e677ec7f1b9e0a382d8e3ef64b264207a70))
+* **tracing:** instrument only the libraries the stack uses ([53127c0](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/53127c0ac04dfacbf04c0db427b6bdb032fa13c0))
+
+
+### Features
+
+* **auth:** require an expiry claim in JWTs ([425b137](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/425b1377798f33b4dcc00e26ea4b63593cac42de))
+* **db:** add retention indexes for events ([4eed4a5](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/4eed4a5ef9e080727a5a0518faa515d9e2118ee4))
+* **ops:** add a batched, dry-run-by-default retention job ([f761fb6](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/f761fb64767e8946b2d2fdc52e735604fe3411c3))
+* **terraform:** add optional ALB access logs ([9aa0b9a](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/9aa0b9aba3ad162fec5e0eda7d481cc73fe49998))
+* **terraform:** export RDS logs and enable enhanced monitoring ([28c0287](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/28c0287b5d838f4060aad6f379e09ee3bf466f4c))
+* **terraform:** send WAF logs to CloudWatch ([301474f](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/301474f77484ebc1851de5ec2ee91ab8d3f208d8))
+
+
+### Performance Improvements
+
+* **nginx:** reuse upstream connections ([c3ababf](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/c3ababfed1242b312198bb08ac357997e92f4094))
+* **ordenes:** verify products concurrently before the transaction ([04e9ede](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/commit/04e9ede46ce22ee324deaf5c3e3fed252ef96370))
+
 # [1.14.0](https://github.com/Francisco-cor/Pipeline_CI-CD_IaC/compare/v1.13.0...v1.14.0) (2026-11-29)
 
 

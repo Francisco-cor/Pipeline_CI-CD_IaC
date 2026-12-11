@@ -204,8 +204,12 @@ OIDC trust policy so a fork cannot be assumed by another repository.
   and [`docs/adr/ADR-007-security-model.md`](docs/adr/ADR-007-security-model.md)
 
 The pipeline deploys only after lint, tests, e2e, audit, secret scanning and
-Trivy pass. Images are immutable `sha-<commit>` tags resolved to digests at
-deploy time. The ECS deployment circuit breaker rolls back unhealthy revisions.
+Trivy pass, and only when the repository variable `ENABLE_AWS_DEPLOY` is
+`'true'`. Fork, local and pre-bootstrap repositories leave it unset: the build,
+image-scan and deploy jobs are skipped with a summary while the rest of the
+pipeline stays green. Images are immutable `sha-<commit>` tags resolved to
+digests at deploy time. The ECS deployment circuit breaker rolls back unhealthy
+revisions.
 
 ## Use this as a template
 
@@ -215,7 +219,9 @@ deploy time. The ECS deployment circuit breaker rolls back unhealthy revisions.
 2. Set `github_repo` in the bootstrap stack and apply it once per environment.
    Store the deploy role ARN as `AWS_ROLE_ARN` on each GitHub Environment and
    the Terraform role ARN as `AWS_TERRAFORM_ROLE_ARN` on `terraform-<env>` and
-   `destroy` (see `docs/runbooks/bootstrap.md`).
+   `destroy` (see `docs/runbooks/bootstrap.md`). Set the repository variable
+   `ENABLE_AWS_DEPLOY=true` only after bootstrap: it enables `build`,
+   `trivy-image` and `deploy` on `main` pushes.
 3. Replace the example domain: `migrations/sql/003` and `007` contain demo
    catalog seeds. Remove them for a real deployment, or replace them with your
    own reference data. Keep schema migrations free of business data.
