@@ -4,6 +4,9 @@ version: 2
 # One grouped PR per directory instead of one PR per dependency, checked
 # monthly. Weekly runs accumulated ~30 open PRs that nothing merged, and each
 # rebase re-triggered the full CI pipeline.
+# npm and Terraform groups take minor and patch updates only: a group that
+# also carries majors (eslint 8 -> 10, AWS provider 5 -> 6) fails as a whole
+# and can't be merged. Majors arrive as their own PRs.
 # `rebase-strategy: disabled` stops Dependabot from pushing to open PRs just
 # because main moved, which was another source of repeated runs.
 updates:
@@ -17,6 +20,7 @@ updates:
     groups:
       root-npm:
         patterns: ['*']
+        update-types: [minor, patch]
 
   # npm — only migrations keeps its own lockfile (the migrations image runs
   # `npm ci` against it). The four services live in the root workspace lock, so
@@ -31,6 +35,7 @@ updates:
     groups:
       migrations-npm:
         patterns: ['*']
+        update-types: [minor, patch]
 
   # Docker — nginx + node bases. Major base-image bumps (e.g. node 24 -> 25)
   # are ignored on purpose: they change the runtime and were sitting open
@@ -102,6 +107,7 @@ updates:
     groups:
       terraform-providers:
         patterns: ['*']
+        update-types: [minor, patch]
 
   # Terraform — bootstrap identity root (separate state)
   - package-ecosystem: terraform
@@ -113,6 +119,7 @@ updates:
     groups:
       terraform-bootstrap-providers:
         patterns: ['*']
+        update-types: [minor, patch]
 
   # GitHub Actions — all action bumps in one PR
   - package-ecosystem: github-actions
