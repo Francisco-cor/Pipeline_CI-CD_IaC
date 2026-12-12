@@ -126,14 +126,14 @@ locals {
   # The Terraform task definition uses :latest as a placeholder.
   # CI/CD registers new task definition revisions with :sha-<git_sha> — never mutating
   # the Terraform-managed task definition.
-  ecr_base = "${data.aws_caller_identity.current.account_id}.dkr.ecr.${data.aws_region.current.name}.amazonaws.com"
+  ecr_base = "${data.aws_caller_identity.current.account_id}.dkr.ecr.${data.aws_region.current.region}.amazonaws.com"
 
   # Common log configuration for all containers
   log_config = {
     logDriver = "awslogs"
     options = {
       "awslogs-group"         = aws_cloudwatch_log_group.ecs.name
-      "awslogs-region"        = data.aws_region.current.name
+      "awslogs-region"        = data.aws_region.current.region
       "awslogs-stream-prefix" = "ecs"
     }
   }
@@ -173,7 +173,7 @@ resource "aws_ecs_task_definition" "app" {
     auth_enabled = "true"
     cors_origin  = var.cors_origin
     log_group    = aws_cloudwatch_log_group.ecs.name
-    region       = data.aws_region.current.name
+    region       = data.aws_region.current.region
     # Fase 10 envs
     redis_url        = var.redis_url
     redis_secret_arn = var.redis_secret_arn
@@ -382,7 +382,7 @@ resource "aws_security_group_rule" "app_from_alb" {
 resource "aws_s3_bucket" "alb_logs" {
   count = var.enable_alb && var.enable_access_logs ? 1 : 0
 
-  bucket        = "${var.project_name}-${var.environment}-alb-logs-${data.aws_caller_identity.current.account_id}-${data.aws_region.current.name}"
+  bucket        = "${var.project_name}-${var.environment}-alb-logs-${data.aws_caller_identity.current.account_id}-${data.aws_region.current.region}"
   force_destroy = var.environment != "prod"
 
   tags = {

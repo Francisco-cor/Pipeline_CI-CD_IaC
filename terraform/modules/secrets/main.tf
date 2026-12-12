@@ -105,7 +105,7 @@ data "aws_iam_policy_document" "ecs_task_execution_secrets" {
       aws_ssm_parameter.db_url.arn,
       aws_ssm_parameter.jwt_secret.arn,
       # Also allow the ARN without leading slash variant used by some SDKs
-      "arn:aws:ssm:${data.aws_region.current.name}:${data.aws_caller_identity.current.account_id}:parameter/${var.project_name}/${var.environment}/db-url",
+      "arn:aws:ssm:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:parameter/${var.project_name}/${var.environment}/db-url",
     ]
   }
 
@@ -135,7 +135,7 @@ data "aws_iam_policy_document" "ecs_task_execution_secrets" {
       condition {
         test     = "StringEquals"
         variable = "kms:ViaService"
-        values   = ["ssm.${data.aws_region.current.name}.amazonaws.com"]
+        values   = ["ssm.${data.aws_region.current.region}.amazonaws.com"]
       }
     }
   }
