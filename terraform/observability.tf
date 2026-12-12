@@ -15,6 +15,7 @@
 
 # SNS topic — single fan-out point for all alarms in this environment
 resource "aws_sns_topic" "alerts" {
+  # checkov:skip=CKV_AWS_26:CloudWatch alarms cannot publish to a topic encrypted with the AWS-managed aws/sns key; encryption needs a customer-managed key with a policy for cloudwatch.amazonaws.com, which is optional here.
   name = "${var.project_name}-${var.environment}-alerts"
 }
 

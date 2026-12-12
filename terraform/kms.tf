@@ -8,6 +8,22 @@ resource "aws_kms_key" "application" {
   deletion_window_in_days = 30
   enable_key_rotation     = true
 
+  # Explicit policy (CKV2_AWS_64). It grants exactly what the AWS default key
+  # policy grants: the account root administers the key and IAM policies
+  # decide who else may use it. No principal gains or loses access.
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Sid       = "EnableIAMUserPermissions"
+        Effect    = "Allow"
+        Principal = { AWS = "arn:aws:iam::${data.aws_caller_identity.current.account_id}:root" }
+        Action    = "kms:*"
+        Resource  = "*"
+      }
+    ]
+  })
+
   tags = {
     Name = "${var.project_name}-${var.environment}-application-kms"
   }

@@ -41,6 +41,7 @@ resource "aws_security_group" "redis" {
 }
 
 resource "aws_elasticache_replication_group" "redis" {
+  # checkov:skip=CKV2_AWS_50:Automatic failover needs a second node (num_cache_clusters >= 2), which doubles the Redis cost.
   count = var.enable_redis ? 1 : 0
 
   replication_group_id = "${var.project_name}-${var.environment}-redis"

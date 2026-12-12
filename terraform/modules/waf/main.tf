@@ -124,6 +124,7 @@ resource "aws_wafv2_web_acl_association" "alb" {
 # "aws-waf-logs-". The group lives here, so destroying the web ACL also removes
 # the destination and its retention policy.
 resource "aws_cloudwatch_log_group" "waf" {
+  # checkov:skip=CKV_AWS_158:Logs are encrypted by CloudWatch by default. A KMS key needs a customer-managed key with a policy for the logs service, and adds KMS cost.
   name              = "aws-waf-logs-${var.project_name}-${var.environment}"
   retention_in_days = local.log_retention_days
 
