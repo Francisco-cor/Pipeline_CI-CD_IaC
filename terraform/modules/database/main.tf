@@ -124,6 +124,7 @@ resource "aws_iam_role_policy_attachment" "enhanced_monitoring" {
 }
 
 resource "aws_db_instance" "postgres" {
+  # checkov:skip=CKV_AWS_157:Multi-AZ is on in prod (environment == "prod"); dev and staging run single-AZ to halve the instance cost.
   identifier = "${var.project_name}-${var.environment}-postgres"
 
   # Engine
@@ -151,6 +152,10 @@ resource "aws_db_instance" "postgres" {
   db_subnet_group_name   = aws_db_subnet_group.main.name
   vpc_security_group_ids = [var.sg_db_id]
   publicly_accessible    = false
+
+  # IAM database authentication (CKV_AWS_161). It only adds a way to log in
+  # with IAM tokens; the password in Secrets/SSM keeps working unchanged.
+  iam_database_authentication_enabled = true
 
   # High availability — disabled for cost (no standby replica) — enable for prod
   multi_az = var.environment == "prod" ? true : false

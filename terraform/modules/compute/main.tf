@@ -30,6 +30,7 @@ locals {
 }
 
 resource "aws_ecr_repository" "services" {
+  # checkov:skip=CKV_AWS_136:Images are encrypted at rest with AES256 (ECR default). The encryption setting cannot change in place: switching to KMS replaces every repository and deletes its images.
   for_each = toset(local.services)
 
   name                 = "${var.project_name}-${each.key}"
@@ -109,6 +110,8 @@ resource "aws_ecs_cluster_capacity_providers" "main" {
 # --- CloudWatch Log Group (Fase 9.2 — retention per env) ---
 
 resource "aws_cloudwatch_log_group" "ecs" {
+  # checkov:skip=CKV_AWS_158:Logs are encrypted by CloudWatch by default. A KMS key needs the optional customer-managed key plus a key policy for the logs service, and adds KMS cost.
+  # checkov:skip=CKV_AWS_338:Retention is set per environment on purpose (prod 90, staging 14, dev 7 days); one year multiplies storage cost.
   name              = "/ecs/${var.project_name}-${var.environment}"
   retention_in_days = var.environment == "prod" ? 90 : var.environment == "staging" ? 14 : 7
 
@@ -328,6 +331,7 @@ resource "aws_appautoscaling_policy" "memory" {
 # Cuando false (default dev FinOps), no se crea nada — solo nginx sidecar.
 # Cuando true (prod), crea ALB público en public subnets + TG -> nginx:80 + listeners.
 resource "aws_security_group" "alb" {
+  # checkov:skip=CKV_AWS_260:Internet-facing ALB: port 80 must stay open so HTTP requests reach the listener that redirects them to HTTPS.
   count       = var.enable_alb ? 1 : 0
   name        = "${var.project_name}-${var.environment}-sg-alb"
   description = "ALB SG — 80/443 from internet, egress to app SG 80"
@@ -388,6 +392,12 @@ resource "aws_s3_bucket" "alb_logs" {
   tags = {
     Name = "${var.project_name}-${var.environment}-alb-logs"
   }
+
+  # checkov:skip=CKV_AWS_145:ALB access logs can only be delivered to buckets encrypted with SSE-S3; SSE-KMS breaks log delivery.
+  # checkov:skip=CKV_AWS_144:Cross-region replication would double storage for logs that already expire through the lifecycle rule.
+  # checkov:skip=CKV_AWS_18:Access logging for a log bucket needs yet another bucket; only the ELB account can write here (PutObject on one prefix).
+  # checkov:skip=CKV_AWS_21:Objects are written once by the ELB account and never overwritten, which can only PutObject; versioning would keep expired logs as noncurrent versions.
+  # checkov:skip=CKV2_AWS_62:Nothing consumes events from this bucket; notifications would have no destination.
 }
 
 resource "aws_s3_bucket_public_access_block" "alb_logs" {
@@ -470,7 +480,14 @@ resource "aws_lb" "main" {
   security_groups    = [aws_security_group.alb[0].id]
   subnets            = var.public_subnet_ids
 
+  # checkov:skip=CKV_AWS_150:Deletion protection is on in prod (environment == "prod"); dev and staging stay destroyable on purpose.
+  # checkov:skip=CKV2_AWS_28:A WAF web ACL is attached by modules/waf when enable_waf = true; it is opt-in because WAF has a monthly cost.
+  # checkov:skip=CKV2_AWS_20:The HTTP listener redirects to HTTPS whenever acm_certificate_arn is set; without a certificate there is no HTTPS listener to redirect to.
   enable_deletion_protection = var.environment == "prod"
+
+  # Requests whose header names are not valid HTTP tokens are dropped at the
+  # ALB instead of being forwarded to nginx (CKV_AWS_131).
+  drop_invalid_header_fields = true
 
   dynamic "access_logs" {
     for_each = var.enable_alb && var.enable_access_logs ? [1] : []
@@ -492,6 +509,7 @@ resource "aws_lb" "main" {
 }
 
 resource "aws_lb_target_group" "app" {
+  # checkov:skip=CKV_AWS_378:TLS terminates at the ALB; traffic to nginx stays inside the VPC and the containers carry no certificates.
   count       = var.enable_alb ? 1 : 0
   name        = "${var.project_name}-${var.environment}-tg"
   port        = 80
@@ -520,6 +538,7 @@ resource "aws_lb_target_group" "app" {
 }
 
 resource "aws_lb_listener" "http" {
+  # checkov:skip=CKV_AWS_103:This is the plain HTTP listener; it redirects to the HTTPS listener (TLS 1.2+ policy) whenever acm_certificate_arn is set.
   count             = var.enable_alb ? 1 : 0
   load_balancer_arn = aws_lb.main[0].arn
   port              = 80

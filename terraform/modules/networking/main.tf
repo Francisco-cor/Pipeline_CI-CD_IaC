@@ -26,6 +26,7 @@
 # VPC
 # -----------------------------------------------------------------------------
 resource "aws_vpc" "main" {
+  # checkov:skip=CKV2_AWS_11:VPC flow logs bill per GB ingested into CloudWatch Logs; left off until there is a reason to pay for them.
   cidr_block = var.vpc_cidr
 
   # enable_dns_hostnames is required for RDS to resolve its own hostname and
@@ -35,6 +36,17 @@ resource "aws_vpc" "main" {
 
   tags = {
     Name = "${var.project_name}-${var.environment}-vpc"
+  }
+}
+
+# The VPC's default security group allows all traffic between its members and
+# all egress. Nothing in this stack uses it (every resource names its own SG),
+# so it is managed here with no rules at all (CKV2_AWS_12).
+resource "aws_default_security_group" "default" {
+  vpc_id = aws_vpc.main.id
+
+  tags = {
+    Name = "${var.project_name}-${var.environment}-default-sg-locked"
   }
 }
 
@@ -56,10 +68,11 @@ resource "aws_subnet" "public" {
   # 10.0.0.0/24 is reserved as a potential future management/bastion subnet.
   cidr_block = cidrsubnet(var.vpc_cidr, 8, each.value + 1)
 
-  # map_public_ip_on_launch = true is required because we use public subnets
-  # instead of a NAT Gateway. ECS tasks need a public IP to reach ECR and
-  # the SSM Parameter Store API. Security is enforced by sg_app (see below).
-  map_public_ip_on_launch = true
+  # Without a NAT Gateway, ECS tasks still need a public IP to reach ECR and
+  # the SSM Parameter Store API. Fargate does not use this subnet default: the
+  # ECS service sets assign_public_ip = !enable_nat_gateway explicitly, so the
+  # subnet does not hand out public IPs to anything else (CKV_AWS_130).
+  map_public_ip_on_launch = false
 
   tags = {
     Name = "${var.project_name}-${var.environment}-public-${each.key}"
@@ -181,6 +194,8 @@ resource "aws_route_table_association" "private" {
 #           write logs to CloudWatch, and connect to RDS/Redis within the VPC.
 # -----------------------------------------------------------------------------
 resource "aws_security_group" "sg_app" {
+  # checkov:skip=CKV_AWS_382:Without VPC endpoints, ECR, SSM and CloudWatch Logs are reached on public IPs that change; limiting egress would need endpoints or prefix lists, which cost or change networking.
+  # checkov:skip=CKV2_AWS_5:Attached across modules: ECS service and Redis SG in the root and compute module use the sg_app_id output.
   name        = "${var.project_name}-${var.environment}-sg-app"
   description = "App tier: allows HTTP/HTTPS inbound; all outbound for AWS API calls and ECR pulls."
   vpc_id      = aws_vpc.main.id
@@ -238,6 +253,7 @@ resource "aws_security_group" "sg_app" {
 # ensures it is not reachable from the public internet.
 # -----------------------------------------------------------------------------
 resource "aws_security_group" "sg_db" {
+  # checkov:skip=CKV2_AWS_5:Attached across modules: modules/database passes sg_db_id to the RDS instance.
   name        = "${var.project_name}-${var.environment}-sg-db"
   description = "DB tier: PostgreSQL access restricted to sg_app only. No internet access."
   vpc_id      = aws_vpc.main.id

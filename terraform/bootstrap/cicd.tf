@@ -327,6 +327,7 @@ resource "aws_iam_role_policy" "terraform_backend" {
 # Read-only APIs used by `terraform plan` to refresh state. Mutating actions are
 # deliberately absent: attach the customer-managed mutation policy for apply.
 data "aws_iam_policy_document" "terraform_read" {
+  # checkov:skip=CKV_AWS_356:Plan has to refresh every resource the stack manages (KMS keys, RDS, ElastiCache, WAF, Cloud Map...), many named by generated IDs. The list holds only Describe/Get/List actions; scoping each to ARNs is a separate change that needs a real plan run to verify.
   statement {
     sid = "PlanReadOnly"
     actions = [
@@ -374,13 +375,21 @@ data "aws_iam_policy_document" "terraform_read" {
       "sqs:GetQueueUrl",
       "sqs:ListQueueTags",
       "ssm:DescribeParameters",
-      "ssm:GetParametersByPath",
       "servicediscovery:Get*",
       "servicediscovery:List*",
       "wafv2:Get*",
       "wafv2:List*",
     ]
     resources = ["*"]
+  }
+
+  # Parameter values can be secrets (DATABASE_URL, JWT secret), so reading
+  # them is limited to this project's path instead of the whole account
+  # (CKV_AWS_108).
+  statement {
+    sid       = "PlanReadProjectParameters"
+    actions   = ["ssm:GetParametersByPath"]
+    resources = ["arn:aws:ssm:${var.aws_region}:*:parameter/${var.project_name}/*"]
   }
 }
 
