@@ -12,7 +12,7 @@ resource "aws_kms_key" "application" {
   # policy grants: the account root administers the key and IAM policies
   # decide who else may use it. No principal gains or loses access.
   policy = jsonencode({
-    Version   = "2012-10-17"
+    Version = "2012-10-17"
     Statement = [
       {
         Sid       = "EnableIAMUserPermissions"
